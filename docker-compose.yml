@@ -1,0 +1,42 @@
+# Développement local : base, cache et (à la demande) moteur d'isochrones.
+#   docker compose up -d                          → PostGIS + Redis
+#   docker compose --profile isochrones up -d     → + Valhalla
+# L'API et le portail se lancent sur la machine (voir README).
+
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: desertmed
+      POSTGRES_PASSWORD: desertmed
+      POSTGRES_DB: desertmed
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U desertmed"]
+      interval: 5s
+      retries: 10
+
+  cache:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  # Premier démarrage : télécharge l'extrait OpenStreetMap puis construit le
+  # graphe routier. Pour essayer, préférer une seule région (quelques minutes)
+  # à la France entière (plusieurs heures) : https://download.geofabrik.de/europe/france.html
+  valhalla:
+    image: ghcr.io/valhalla/valhalla-scripted:latest
+    profiles: ["isochrones"]
+    environment:
+      tile_urls: ${VALHALLA_PBF_URL:-https://download.geofabrik.de/europe/france/corse-latest.osm.pbf}
+    ports:
+      - "127.0.0.1:8002:8002"
+    volumes:
+      - valhalla:/custom_files
+
+volumes:
+  dbdata:
+  valhalla:

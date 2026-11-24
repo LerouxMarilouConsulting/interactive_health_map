@@ -1,0 +1,27 @@
+# Point d'entrée unique. Caddy obtient et renouvelle seul le certificat TLS.
+# DOMAIN et ACME_EMAIL viennent du fichier .env (via docker-compose).
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# L'API, y compris sa documentation (/api/docs).
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	# Tout le reste : le portail.
+	handle {
+		reverse_proxy web:3000
+	}
+}

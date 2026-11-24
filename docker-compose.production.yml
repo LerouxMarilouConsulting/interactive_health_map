@@ -1,0 +1,98 @@
+# Production, sur une seule machine. Voir DEPLOYMENT.md.
+#
+# Sur le serveur, le fichier .env (copie de .env.production.example) contient
+# COMPOSE_FILE=docker-compose.production.yml : toutes les commandes s'écrivent
+# donc simplement « docker compose … ».
+#
+# Seul Caddy est exposé à Internet. Il sert le portail et route /api/* vers
+# l'API : un seul nom de domaine, un seul certificat, pas de CORS.
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?définir DOMAIN dans .env}
+      ACME_EMAIL: ${ACME_EMAIL:?définir ACME_EMAIL dans .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - api
+      - web
+
+  web:
+    build: ./web
+    restart: unless-stopped
+
+  api:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://desertmed:${DB_PASSWORD:?définir DB_PASSWORD dans .env}@db:5432/desertmed
+      REDIS_URL: redis://cache:6379/0
+      COOKIE_SECURE: "true"
+      ISOCHRONE_PROVIDER: ${ISOCHRONE_PROVIDER:-valhalla}
+      VALHALLA_URL: http://valhalla:8002
+      ORS_API_KEY: ${ORS_API_KEY:-}
+    volumes:
+      # Fichiers à importer (RPPS, APL), déposés dans ./data sur le serveur.
+      - ./data:/data:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+
+  db:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    shm_size: 1gb
+    environment:
+      POSTGRES_USER: desertmed
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: desertmed
+    # Réglages pour une machine de 8 à 16 Go partagée avec les autres services.
+    command: >
+      postgres
+      -c shared_buffers=2GB
+      -c effective_cache_size=6GB
+      -c work_mem=32MB
+      -c maintenance_work_mem=512MB
+      -c random_page_cost=1.1
+      -c log_min_duration_statement=5000
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U desertmed"]
+      interval: 10s
+      retries: 10
+
+  cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Cache pur : borné en mémoire, sans persistance sur disque.
+    command: redis-server --maxmemory 1gb --maxmemory-policy allkeys-lru --save "" --appendonly no
+
+  # Moteur d'isochrones. L'API ne l'appelle jamais : il ne sert qu'au précalcul
+  # (etl.precompute_isochrones). On le démarre pour l'occasion puis on l'arrête :
+  #   docker compose --profile isochrones up -d valhalla
+  #   docker compose --profile isochrones stop valhalla
+  valhalla:
+    image: ghcr.io/valhalla/valhalla-scripted:latest
+    profiles: ["isochrones"]
+    environment:
+      tile_urls: ${VALHALLA_PBF_URL:-https://download.geofabrik.de/europe/france-latest.osm.pbf}
+    volumes:
+      - valhalla:/custom_files
+
+volumes:
+  dbdata:
+  valhalla:
+  caddy-data:
+  caddy-config:

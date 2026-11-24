@@ -1,0 +1,14 @@
+# Versions avec lesquelles la suite de tests a été exécutée (Python 3.13).
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+pydantic-settings==2.16.3
+email-validator==2.4.0
+SQLAlchemy[asyncio]==2.1.9
+asyncpg==0.32.0
+GeoAlchemy2==0.21.0
+redis==8.2.0
+httpx==0.28.1
+orjson==3.13.0
+pyshp==3.1.9
+openpyxl==3.1.5
+tqdm==4.70.1

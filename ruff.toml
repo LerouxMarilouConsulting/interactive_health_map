@@ -1,0 +1,9 @@
+line-length = 120
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+# B008 : FastAPI déclare ses dépendances par des appels en valeur par défaut.
+ignore = ["B008"]
+
+[lint.per-file-ignores]
+"tests/*" = ["E501", "E402"]
