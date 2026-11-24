@@ -77,6 +77,11 @@ format des sources externes est contrôlé chaque semaine
 (`python -m etl.check_sources`) : voir [DEPLOYMENT.md](DEPLOYMENT.md), étape 8.
 La date des données est affichée dans le tableau de bord.
 
+Chaque import du RPPS enregistre une photo mensuelle des indicateurs (table
+`indicator_history`, script `etl.snapshot`), car l'import remplace les
+praticiens : c'est cette photo qui permet de suivre un territoire dans le
+temps. L'historique commence donc au premier import.
+
 - **RPPS** — seules les spécialités de `app/referentiel.py` sont chargées. Le
   bilan de fin d'import liste les savoir-faire de médecins non suivis, avec
   leurs effectifs : c'est le moyen de vérifier la table de correspondance des
@@ -106,6 +111,7 @@ curl -H "X-API-Key: dm_…" \
 | `GET /api/health` | État du service (publique) |
 | `GET /api/me` | Périmètre, plan et fonctionnalités de la licence |
 | `GET /api/sources` | Date du dernier import de chaque source de données |
+| `GET /api/history` | Évolution mensuelle sur le périmètre : communes en désert, habitants concernés, praticiens (`specialty`, `radius_km` = 5, 10 ou 20, `threshold`, `region`, `departement`) |
 | `POST` · `DELETE /api/session` | Ouverture et fermeture de session du portail |
 | `GET /api/deserts` | La carte : `specialty`, `mode`, `radius_km`, `transport`, `minutes`, `years_ahead`, `threshold`, `region`, `departement` |
 | `GET /api/practitioners` | Praticiens dans une emprise (2 000 au plus) |
@@ -129,6 +135,9 @@ hors périmètre renvoie une erreur 403.
 | `multi` Multi-régions | plusieurs | toutes | tous | oui | oui |
 | `national` National | toutes | toutes | tous | oui | oui |
 | `admin` Administrateur | toutes | toutes | tous + administration | oui | oui |
+
+L'historique mensuel (`/api/history`) est ouvert à tous les plans sauf le
+plan gratuit.
 
 Ce que chaque plan autorise est défini dans `app/referentiel.py` et contrôlé
 par l'API. La page Tarifs du portail (`web/lib/referentiel.ts`) en est une
@@ -244,6 +253,7 @@ app/
   models.py        tables            database.py   connexion, schéma, index
   routers/         meta (session, licence) · deserts (carte, exports) · admin
 etl/               init_db · ingest_communes · ingest_rpps · ingest_apl · precompute_isochrones
+                   snapshot (photo mensuelle) · check_sources (contrôle des sources)
 tests/             unitaires, API, imports, cache
 web/               portail Next.js (app/, components/, lib/)
 scripts/           déploiement, préparation du serveur, sauvegarde, conventions et versions

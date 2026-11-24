@@ -346,3 +346,73 @@ def test_distance_formula_stays_close_to_the_geodesic(run):
     assert count > 5000
     print(f"écart maximal {worst:.4%} sur {count} couples")
     assert worst < 0.001, f"écart maximal {worst:.4%}"
+
+
+# --- Historique mensuel ----------------------------------------------------
+
+def test_monthly_snapshot_and_history(client, run):
+    from datetime import date
+
+    from sqlalchemy import text
+
+    from app.database import session_scope
+    from etl.snapshot import snapshot
+
+    async def scenario():
+        keys = await data.seed()
+        october = await snapshot(date(2026, 10, 17))        # ramené au 1er du mois
+        async with session_scope() as session:
+            rows = (await session.execute(text(
+                "SELECT insee, local, within_5km, within_10km, within_20km FROM indicator_history "
+                "WHERE specialty = 'generaliste' AND month = '2026-10-01' ORDER BY insee"))).all()
+        # Novembre : un généraliste quitte Alphaville, puis nouvelle photo.
+        async with session_scope() as session:
+            await session.execute(text("DELETE FROM practitioners WHERE site_key IN ('site0', 'site1')"))
+        await snapshot(date(2026, 11, 3))
+        again = await snapshot(date(2026, 11, 20))          # même mois : remplace, sans doublon
+        async with session_scope() as session:
+            months = (await session.execute(text(
+                "SELECT month, count(*) FROM indicator_history GROUP BY month ORDER BY month"))).all()
+        return keys, october, rows, again, months
+
+    keys, october, rows, again, months = run(scenario)
+    # Alphaville : 3 généralistes sur place, un 4e à 24 km. Betaville : 1 sur place, et un
+    # des trois d'Alphaville à 19,95 km (les deux autres sont à un peu plus de 20 km).
+    # Deltaville, sans praticien à 20 km, n'a pas de ligne.
+    assert [tuple(r) for r in rows] == [
+        ("31001", 3, 3, 3, 3), ("31002", 1, 1, 1, 2), ("69001", 2, 2, 2, 2), ("75001", 1, 1, 1, 1)]
+    assert october == 5                                     # + le pédiatre d'Alphaville
+    assert [str(m) for m, _ in months] == ["2026-10-01", "2026-11-01"] and months[1][1] == again
+
+    def points(key, **params):
+        response = client.get("/api/history", params={"specialty": "generaliste", **params}, headers={"X-API-Key": key})
+        assert response.status_code == 200, response.text
+        return response.json()["points"]
+
+    occitanie = points(keys["ars76"])
+    assert [p["month"] for p in occitanie] == ["2026-10", "2026-11"]
+    # Octobre : Betaville et Deltaville sous le seuil de 2. Novembre : Alphaville aussi.
+    assert [(p["communes"], p["desert_communes"], p["desert_population"], p["practitioners"]) for p in occitanie] == [
+        (3, 2, 700, 4), (3, 3, 1700, 2)]
+    assert occitanie[0]["coverage_pct"] == 58.8 and occitanie[1]["coverage_pct"] == 0.0
+    # Le seuil s'applique à la lecture : pas besoin de recalculer les photos.
+    assert [p["desert_communes"] for p in points(keys["ars76"], threshold=1)] == [1, 1]
+    # Périmètre de la licence : l'administrateur voit les cinq communes.
+    assert [p["communes"] for p in points(keys["admin"])] == [5, 5]
+    assert points(keys["ars76"], departement="09")[0]["communes"] == 1
+
+
+def test_history_access_rules(client, run):
+    keys = run(data.seed)
+
+    def status_of(key, **params):
+        return client.get("/api/history", params={"specialty": "generaliste", **params},
+                          headers={"X-API-Key": key}).status_code
+
+    assert status_of(keys["free11"]) == 403                 # plan gratuit
+    assert status_of(keys["ars76"], region="84") == 403     # hors périmètre
+    assert status_of(keys["ars76"], radius_km=15) == 400    # rayon non conservé
+    assert status_of(keys["pro84"]) == 200
+    # Aucune photo encore : série vide, pas une erreur.
+    assert client.get("/api/history", params={"specialty": "generaliste"},
+                      headers={"X-API-Key": keys["admin"]}).json()["points"] == []

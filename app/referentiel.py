@@ -75,6 +75,8 @@ RPPS_CODE_TO_SPECIALTY: dict[str, str] = {
 # --- Modes de calcul et plans ----------------------------------------------
 
 MODES = ("radius", "apl", "isochrone")
+# Rayons (km) pour lesquels l'offre accessible est conservée chaque mois.
+HISTORY_RADII = (5, 10, 20)
 TRANSPORTS = ("driving", "cycling", "walking")
 
 
@@ -88,6 +90,8 @@ class Plan:
     projection: bool
     exports: bool
     admin: bool = False
+    # Accès à l'évolution mensuelle des indicateurs (GET /api/history).
+    history: bool = True
 
     def allows_specialty(self, slug: str) -> bool:
         return self.all_specialties or slug == "generaliste"
@@ -98,7 +102,7 @@ _FULL = dict(modes=MODES, all_specialties=True, projection=True, exports=True)
 PLANS: dict[str, Plan] = {
     p.slug: p
     for p in (
-        Plan("free", "Gratuit", "0 €", ("radius",), False, False, False),
+        Plan("free", "Gratuit", "0 €", ("radius",), False, False, False, history=False),
         Plan("pro", "Pro régional", "290 €/mois", ("radius",), True, True, True),
         Plan("ars", "ARS régionale", "1 500 €/mois", **_FULL),
         Plan("multi", "Multi-régions", "4 900 €/mois", **_FULL),

@@ -17,7 +17,7 @@ from app.auth import allowed_regions, check_region, check_specialty, get_license
 from app.database import get_session
 from app.models import License
 from app.projection import MAX_HORIZON
-from app.referentiel import MODES, TRANSPORTS
+from app.referentiel import HISTORY_RADII, MODES, TRANSPORTS
 from app.scoring import DEFAULT_THRESHOLD, MapQuery, NoData, build_map, load_map_data
 
 router = APIRouter(prefix="/api", tags=["carte"])
@@ -132,6 +132,80 @@ async def practitioners(
     rows = await session.execute(
         text(_PRACTITIONERS_SQL.format(specialty=specialty, scope=scope)), params)
     return [dict(r._mapping) for r in rows]
+
+
+# --- Évolution mensuelle ---------------------------------------------------
+
+# Une ligne absente de indicator_history vaut zéro : on part donc des communes
+# du périmètre, croisées avec les mois enregistrés.
+_HISTORY_SQL = """
+    WITH months AS (
+        SELECT DISTINCT month FROM indicator_history WHERE specialty = CAST(:specialty AS varchar)
+    )
+    SELECT m.month,
+           count(*) AS communes,
+           count(*) FILTER (WHERE coalesce(h.{column}, 0) < :threshold) AS desert_communes,
+           coalesce(sum(c.population), 0) AS population,
+           coalesce(sum(c.population) FILTER (WHERE coalesce(h.{column}, 0) < :threshold), 0) AS desert_population,
+           coalesce(sum(h.local), 0) AS practitioners
+    FROM months m
+    CROSS JOIN communes c
+    LEFT JOIN indicator_history h
+      ON h.month = m.month AND h.insee = c.insee AND h.specialty = CAST(:specialty AS varchar)
+    WHERE {scope}
+    GROUP BY m.month
+    ORDER BY m.month
+"""
+
+
+@router.get("/history")
+async def history(
+    specialty: str = Query(..., description="Identifiant de spécialité, ex. `generaliste`"),
+    radius_km: int = Query(10, description="Rayon : 5, 10 ou 20 km"),
+    threshold: int = Query(2, ge=1, le=20, description="Seuil sous lequel la commune est un désert"),
+    region: str | None = Query(None, pattern=r"^\d{2}$"),
+    departement: str | None = Query(None, pattern=_DEPARTEMENT),
+    license_: License = Depends(get_license),
+    session: AsyncSession = Depends(get_session),
+):
+    """Évolution mois par mois, sur le périmètre : communes en désert, habitants
+    concernés et praticiens installés. Un point par import mensuel du RPPS."""
+    plan = plan_of(license_)
+    if not plan.history:
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            f"L'historique n'est pas inclus dans le plan {plan.label}")
+    if radius_km not in HISTORY_RADII:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"Rayons disponibles : {', '.join(map(str, HISTORY_RADII))} km")
+    check_specialty(license_, specialty)
+    check_region(license_, region)
+
+    clauses, params = ["TRUE"], {"specialty": specialty, "threshold": threshold}
+    if region is not None:
+        clauses.append("c.region = CAST(:region AS varchar)")
+        params["region"] = region
+    if departement is not None:
+        clauses.append("c.departement = CAST(:departement AS varchar)")
+        params["departement"] = departement
+    allowed = allowed_regions(license_)
+    if allowed is not None:
+        clauses.append("c.region = ANY(CAST(:allowed AS varchar[]))")
+        params["allowed"] = list(allowed)
+
+    # `radius_km` vient d'être validé contre HISTORY_RADII : nom de colonne sûr.
+    sql = _HISTORY_SQL.format(column=f"within_{radius_km}km", scope=" AND ".join(clauses))
+    rows = await session.execute(text(sql), params)
+    points = []
+    for month, communes, deserts, population, desert_population, practitioners in rows:
+        points.append({
+            "month": month.isoformat()[:7],
+            "communes": communes,
+            "desert_communes": deserts,
+            "desert_population": desert_population,
+            "coverage_pct": round(100 * (population - desert_population) / population, 1) if population else None,
+            "practitioners": practitioners,
+        })
+    return {"specialty": specialty, "radius_km": radius_km, "threshold": threshold, "points": points}
 
 
 # --- Exports ---------------------------------------------------------------

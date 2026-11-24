@@ -116,3 +116,21 @@ class DataSource(Base):
     source_date: Mapped[date | None] = mapped_column(Date)
     rows: Mapped[int] = mapped_column(Integer)
     details: Mapped[str | None] = mapped_column(String(300))
+
+
+class IndicatorHistory(Base):
+    """Photo mensuelle de l'offre de soins, par commune et par spécialité.
+
+    Chaque import du RPPS remplace les praticiens : sans cette table, on ne
+    pourrait pas dire comment un territoire évolue. Une ligne absente signifie
+    « aucun praticien à moins de 20 km ce mois-là ».
+    """
+    __tablename__ = "indicator_history"
+
+    month: Mapped[date] = mapped_column(Date, primary_key=True)       # premier jour du mois
+    insee: Mapped[str] = mapped_column(String(5), primary_key=True)
+    specialty: Mapped[str] = mapped_column(String(30), primary_key=True)
+    local: Mapped[int] = mapped_column(Integer)          # praticiens installés dans la commune
+    within_5km: Mapped[int] = mapped_column(Integer)     # à vol d'oiseau du centre de la commune
+    within_10km: Mapped[int] = mapped_column(Integer)
+    within_20km: Mapped[int] = mapped_column(Integer)

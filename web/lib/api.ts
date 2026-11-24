@@ -49,7 +49,7 @@ export interface Me {
   is_admin: boolean;
   expires_at: string | null;
   regions: Region[];
-  features: { modes: Mode[]; projection: boolean; exports: boolean };
+  features: { modes: Mode[]; projection: boolean; exports: boolean; history: boolean };
   specialties: Specialty[];
 }
 
