@@ -192,12 +192,22 @@ git config core.hooksPath .githooks
 
 | Règle | Forme attendue | Vérifiée par |
 |---|---|---|
-| Message de commit | `FEAT: description` ou `FIX: description` | hook `commit-msg`, puis CI sur la PR |
-| Nom de branche | `feat/description` ou `fix/description` | hook `pre-push`, puis CI sur la PR |
+| Message de commit | `TYPE: description`, par exemple `FEAT: export PDF` | hook `commit-msg`, puis CI sur la PR |
+| Nom de branche | `type/description`, par exemple `feat/export-pdf` | hook `pre-push`, puis CI sur la PR |
 | Titre de pull request | comme un message de commit | CI sur la PR |
 
-Git interdit `:` et les espaces dans un nom de branche : la convention y
-prend donc la forme `feat/…`. Les règles sont définies à un seul endroit,
+| Type | Usage |
+|---|---|
+| `FEAT` | nouvelle fonctionnalité |
+| `FIX` | correction d'un défaut |
+| `DOCS` | documentation seule |
+| `TEST` | ajout ou correction de tests, sans changement du code testé |
+| `REFACTOR` | réorganisation du code sans changement de comportement |
+| `PERF` | amélioration des performances |
+| `CHORE` | maintenance : dépendances, CI, configuration, outillage |
+
+Git interdit `:` et les espaces dans un nom de branche : le type s'y écrit
+donc en minuscules, suivi de `/`. Les règles sont définies à un seul endroit,
 `scripts/check-names.sh`.
 
 À chaque commit poussé, GitHub Actions lance le lint et les tests de l'API

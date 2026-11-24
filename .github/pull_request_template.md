@@ -1,4 +1,4 @@
-<!-- Titre de la PR : « FEAT: … » ou « FIX: … » -->
+<!-- Titre de la PR : « TYPE: description » — FEAT, FIX, DOCS, TEST, REFACTOR, PERF ou CHORE -->
 
 ## Quoi et pourquoi
 
