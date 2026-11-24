@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Refuse de pousser une branche dont le nom ne suit pas la convention feat/ ou fix/.
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+    case "$remote_ref" in
+    refs/heads/*) "$root/scripts/check-names.sh" branch "${remote_ref#refs/heads/}" ;;
+    esac
+done

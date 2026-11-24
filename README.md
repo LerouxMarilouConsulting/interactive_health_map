@@ -182,6 +182,42 @@ doit finir par `_test` (ses tables sont recréées à chaque session). Le cache
 est testé si un Redis local répond. Les services externes — API Géo,
 géocodeur, Valhalla — sont simulés d'après leur format documenté.
 
+## Contribuer
+
+Une fois par clone, activer les hooks du dépôt :
+
+```bash
+git config core.hooksPath .githooks
+```
+
+| Règle | Forme attendue | Vérifiée par |
+|---|---|---|
+| Message de commit | `TYPE: description`, par exemple `FEAT: export PDF` | hook `commit-msg`, puis CI sur la PR |
+| Nom de branche | `type/description`, par exemple `feat/export-pdf` | hook `pre-push`, puis CI sur la PR |
+| Titre de pull request | comme un message de commit | CI sur la PR |
+
+| Type | Usage |
+|---|---|
+| `FEAT` | nouvelle fonctionnalité |
+| `FIX` | correction d'un défaut |
+| `DOCS` | documentation seule |
+| `TEST` | ajout ou correction de tests, sans changement du code testé |
+| `REFACTOR` | réorganisation du code sans changement de comportement |
+| `PERF` | amélioration des performances |
+| `CHORE` | maintenance : dépendances, CI, configuration, outillage |
+
+Git interdit `:` et les espaces dans un nom de branche : le type s'y écrit
+donc en minuscules, suivi de `/`. Les règles sont définies à un seul endroit,
+`scripts/check-names.sh`.
+
+À chaque commit poussé, GitHub Actions lance le lint et les tests de l'API
+(contre PostGIS et Redis) ainsi que la vérification des types et la
+construction du portail (`.github/workflows/`).
+
+La branche `main` se protège avec `scripts/protect-main.sh` : fusion par
+pull request, une relecture approuvée, tests au vert. Sur un dépôt privé,
+GitHub réserve cette protection aux offres payantes.
+
 ## Organisation du code
 
 ```
@@ -198,7 +234,7 @@ app/
 etl/               init_db · ingest_communes · ingest_rpps · ingest_apl · precompute_isochrones
 tests/             unitaires, API, imports, cache
 web/               portail Next.js (app/, components/, lib/)
-scripts/           préparation du serveur, sauvegarde
+scripts/           préparation du serveur, sauvegarde, conventions du dépôt
 ```
 
 Le schéma est créé par `etl.init_db` (`CREATE … IF NOT EXISTS`). Il n'y a pas
