@@ -86,7 +86,7 @@ Toute la suite se fait avec l'utilisateur `deploy`.
 ```bash
 ssh deploy@IP_DE_L_INSTANCE
 sudo install -d -o deploy -g deploy /opt/desert-medical
-git clone git@github.com:VOTRE_COMPTE/desert-medical.git /opt/desert-medical
+git clone git@github.com:LMarilou/interactive_health_map.git /opt/desert-medical
 cd /opt/desert-medical
 sudo bash scripts/bootstrap-scaleway.sh deploy
 exit        # puis reconnectez-vous : le groupe docker prend alors effet
@@ -118,11 +118,14 @@ ce dossier, `docker compose` désigne donc toujours la configuration de producti
 ## 6. Démarrer
 
 ```bash
-mkdir -p data
-docker compose up -d --build       # plusieurs minutes la première fois
+scripts/deploy.sh                  # plusieurs minutes la première fois
 docker compose ps                  # api, web, db, cache, caddy : « running »
 docker compose logs caddy | grep -i -E "certificate obtained|error"
 ```
+
+`scripts/deploy.sh` construit les images, démarre les services et vérifie que
+le site répond. La vérification finale échoue tant que le certificat HTTPS
+n'est pas obtenu : c'est attendu si le DNS vient d'être créé.
 
 Puis, depuis votre poste :
 
@@ -261,16 +264,67 @@ docker compose exec -T db pg_restore -U desertmed -d desertmed --clean --if-exis
   < /var/backups/desertmed/desertmed-AAAAMMJJ-HHMM.dump
 ```
 
-## 12. Mettre à jour
+## 12. Versions et mises à jour automatiques
 
-Le code :
+Chaque commit sur `main` déclenche `.github/workflows/release.yml` :
+
+1. les tests, dont un essai à blanc de la pile de production ;
+2. une nouvelle version si les commits depuis la précédente le justifient —
+   `FEAT` : version mineure ; `FIX`, `PERF` : version corrective ; les autres
+   types ne publient rien ;
+3. la mise en service sur le serveur, sans coupure.
+
+**Brancher le serveur** (une fois). Sur votre poste, créez une clé réservée au
+déploiement et autorisez-la sur le serveur :
 
 ```bash
-cd /opt/desert-medical
-git pull
-docker compose up -d --build
-docker compose exec api python -m etl.init_db      # crée les tables et index nouveaux, s'il y en a
+ssh-keygen -t ed25519 -N "" -C "deploiement-github" -f deploy_key
+ssh deploy@IP_DE_L_INSTANCE "cat >> ~/.ssh/authorized_keys" < deploy_key.pub
+ssh-keyscan -t ed25519 IP_DE_L_INSTANCE          # empreinte du serveur, pour DEPLOY_KNOWN_HOSTS
 ```
+
+Puis, dans le dépôt GitHub, Settings → Secrets and variables → Actions :
+
+| Type | Nom | Valeur |
+|---|---|---|
+| Secret | `DEPLOY_SSH_KEY` | contenu du fichier `deploy_key` (clé privée) |
+| Variable | `DEPLOY_HOST` | adresse IP ou nom du serveur |
+| Variable | `DEPLOY_KNOWN_HOSTS` | la ligne affichée par `ssh-keyscan` |
+| Variable | `DEPLOY_USER` | facultatif, `deploy` par défaut |
+| Variable | `DEPLOY_PATH` | facultatif, `/opt/desert-medical` par défaut |
+
+Supprimez ensuite `deploy_key` de votre poste. Tant que `DEPLOY_HOST` est
+vide, les versions sont créées mais rien n'est déployé.
+
+À chaque version, GitHub envoie le code sur le serveur (sans toucher à `.env`
+ni à `data/`) puis lance `scripts/deploy.sh`. Le serveur n'a donc pas besoin
+d'accéder au dépôt après la première installation ; le clone git initial n'y
+est plus mis à jour, c'est le fichier `.deployed-version` qui indique la
+version en service.
+
+**Sans coupure, comment.** Pour l'API puis pour le portail, un nouveau
+conteneur démarre à côté de l'ancien. L'ancien n'est arrêté qu'une fois le
+nouveau en bonne santé, après avoir terminé ses requêtes en cours. Si la
+nouvelle version ne démarre pas, elle est retirée et l'ancienne reste en
+service : le déploiement échoue, le site non.
+
+Ce qui n'est pas couvert :
+
+- Un redémarrage de la base, du cache ou de Caddy (changement de leur image ou
+  de leurs réglages dans `docker-compose.production.yml`) interrompt le
+  service quelques secondes. `scripts/deploy.sh` ne les redémarre pas : faites-le
+  à la main, à une heure creuse (`docker compose up -d db cache caddy`).
+- Le schéma : les tables et index nouveaux sont créés automatiquement, mais
+  modifier ou supprimer une colonne demande une migration écrite à la main.
+  Pendant la bascule, l'ancienne et la nouvelle version tournent ensemble sur
+  la même base : un tel changement doit rester compatible avec les deux.
+
+**Revenir en arrière** : onglet Actions → « Version et déploiement » → Run
+workflow, en indiquant le tag à remettre en service (par exemple `v1.2.0`).
+Le même écran permet de forcer une version `patch`, `minor` ou `major`.
+
+**Mettre à jour à la main**, sans passer par GitHub : placez le code voulu
+dans `/opt/desert-medical` puis lancez `scripts/deploy.sh`.
 
 Les données : relancez l'import concerné (étape 8). Le RPPS est republié
 régulièrement ; un import mensuel est un bon rythme. Chaque import vide le

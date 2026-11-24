@@ -214,6 +214,12 @@ donc en minuscules, suivi de `/`. Les règles sont définies à un seul endroit,
 (contre PostGIS et Redis) ainsi que la vérification des types et la
 construction du portail (`.github/workflows/`).
 
+Chaque commit sur `main` passe les tests, puis crée une version si les
+commits le justifient (`FEAT` : mineure ; `FIX`, `PERF` : corrective) et la
+met en service sans coupure : voir [DEPLOYMENT.md](DEPLOYMENT.md), étape 12.
+Fusionnez les pull requests en « squash » : le commit sur `main` porte alors
+le titre de la PR.
+
 La branche `main` se protège avec `scripts/protect-main.sh` : fusion par
 pull request, une relecture approuvée, tests au vert. Sur un dépôt privé,
 GitHub réserve cette protection aux offres payantes.
@@ -234,7 +240,7 @@ app/
 etl/               init_db · ingest_communes · ingest_rpps · ingest_apl · precompute_isochrones
 tests/             unitaires, API, imports, cache
 web/               portail Next.js (app/, components/, lib/)
-scripts/           préparation du serveur, sauvegarde, conventions du dépôt
+scripts/           déploiement, préparation du serveur, sauvegarde, conventions et versions
 ```
 
 Le schéma est créé par `etl.init_db` (`CREATE … IF NOT EXISTS`). Il n'y a pas
