@@ -298,3 +298,141 @@ def test_precompute_isochrones(run):
     # Reprise : seule la commune en échec est retentée.
     assert second == {"pending": 1, "done": 0, "failed": 1}
     assert valhalla_calls[43.6] == 2  # une requête par commune réussie, pas de recalcul
+
+
+# --- Téléchargement du RPPS et suivi de fraîcheur --------------------------
+
+def data_gouv(file_content: bytes):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/api/1/datasets/") and "/r/" not in request.url.path:
+            return httpx.Response(200, json={"resources": [
+                {"title": "ps-libreacces-savoirfaire.txt", "url": "https://static.example/savoirfaire.txt"},
+                {"title": "ps-libreacces-personne-activite.txt", "url": "https://static.example/horodate.txt",
+                 "latest": "https://www.data.gouv.fr/api/1/datasets/r/stable", "filesize": 794_100_000,
+                 "last_modified": "2026-11-22T12:42:10+00:00"},
+            ]})
+        if request.url.path == "/api/1/datasets/r/stable":
+            return httpx.Response(302, headers={"location": "https://static.example/horodate.txt"})
+        assert str(request.url) == "https://static.example/horodate.txt"
+        return httpx.Response(200, content=file_content)
+    return handler
+
+
+def test_latest_rpps_file_is_found_and_downloaded(run, tmp_path):
+    from datetime import date
+    write_rpps(tmp_path / "source.txt")
+    content = (tmp_path / "source.txt").read_bytes()
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(data_gouv(content))) as client:
+            resource = await ingest_rpps.find_resource(client)
+            size = await ingest_rpps.download(client, resource["url"], tmp_path / "recu.txt")
+        return resource, size
+
+    resource, size = run(scenario)
+    assert resource["title"] == "ps-libreacces-personne-activite.txt"
+    assert resource["url"].endswith("/r/stable") and resource["date"] == date(2026, 11, 22)
+    assert size == len(content) and (tmp_path / "recu.txt").read_bytes() == content
+    # Le fichier reçu est lisible par l'import.
+    assert len(list(ingest_rpps.read_sites(tmp_path / "recu.txt"))) == 4
+
+
+async def exit_message(call) -> str:
+    """Message du SystemExit levé par `call` (attrapé ici : il arrêterait la boucle de test)."""
+    try:
+        await call()
+    except SystemExit as exc:
+        return str(exc)
+    return ""
+
+
+def test_missing_rpps_resource_is_an_explicit_error(run):
+    async def scenario():
+        transport = httpx.MockTransport(lambda r: httpx.Response(200, json={"resources": [{"title": "autre.txt", "url": "x"}]}))
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await exit_message(lambda: ingest_rpps.find_resource(client))
+
+    assert "introuvable" in run(scenario)
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("PS_LibreAcces_Personne_activite_202611221242.txt", (2026, 11, 22)),
+    ("ps-libreacces-personne-activite.txt", None), ("rpps_209913991242.txt", None),
+])
+def test_date_from_filename(name, expected):
+    from datetime import date
+    assert ingest_rpps.date_from_filename(name) == (date(*expected) if expected else None)
+
+
+def test_a_suspicious_import_is_flagged(run, tmp_path):
+    write_rpps(tmp_path / "petit.txt", RPPS_ROWS[:1])
+
+    async def scenario():
+        await data.seed()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(geocoder)) as client:
+            small = await ingest_rpps.ingest(tmp_path / "petit.txt", client)
+            forced = await ingest_rpps.ingest(tmp_path / "petit.txt", client, keep_stale=True)
+        return small, forced
+
+    small, forced = run(scenario)
+    assert small["suspicious"] is True and forced["suspicious"] is False
+
+
+def test_imports_are_recorded_and_listed(client, run):
+    from datetime import date
+
+    from etl.common import record_import
+
+    async def scenario():
+        keys = await data.seed()
+        await record_import("rpps", 100, date(2026, 10, 1), "premier import")
+        await record_import("rpps", 250, date(2026, 11, 22), "téléchargé depuis data.gouv.fr")
+        await record_import("communes", 34900, details="API Géo")
+        return keys
+
+    keys = run(scenario)
+    assert client.get("/api/sources").status_code == 401
+    sources = {s["name"]: s for s in client.get("/api/sources", headers={"X-API-Key": keys["free11"]}).json()}
+    assert set(sources) == {"communes", "rpps"}
+    # Un nouvel import remplace le précédent.
+    assert sources["rpps"]["rows"] == 250 and sources["rpps"]["source_date"] == "2026-11-22"
+    assert sources["communes"]["source_date"] is None and sources["communes"]["imported_at"]
+
+
+# --- Contrôle des sources externes -----------------------------------------
+
+def test_check_sources_accepts_the_expected_formats(run, tmp_path):
+    from etl import check_sources
+    write_rpps(tmp_path / "source.txt")
+    GEOCODED["14 AVENUE DUQUESNE"] = (48.8507, 2.3094, 0.97, "75107")
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(data_gouv((tmp_path / "source.txt").read_bytes()))) as c:
+            rpps = await check_sources.check_rpps(c)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(geocoder)) as c:
+            located = await check_sources.check_geocoder(c)
+        return rpps, located
+
+    rpps, located = run(scenario)
+    assert "2026-11-22" in rpps and "colonnes reconnues" in rpps and "score 0.97" in located
+
+
+def test_check_sources_detects_a_changed_file_format(run):
+    from etl import check_sources
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(data_gouv(b"id|nom|prenom\n1|A|B\n"))) as c:
+            return await exit_message(lambda: check_sources.check_rpps(c))
+
+    assert "Colonnes absentes" in run(scenario)
+
+
+def test_check_sources_detects_a_wrong_geocoding(run):
+    from etl import check_sources
+    GEOCODED["14 AVENUE DUQUESNE"] = (43.6, 1.44, 0.9, "31555")
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(geocoder)) as c:
+            return await exit_message(lambda: check_sources.check_geocoder(c))
+
+    assert "mal localisée" in run(scenario)

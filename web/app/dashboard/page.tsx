@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
-import { api, type DesertMap as DesertMapData, type Mode, type Transport } from "@/lib/api";
+import { api, type DataSource, type DesertMap as DesertMapData, type Mode, type Transport } from "@/lib/api";
 import { logout, useSession } from "@/lib/useSession";
 
 // Leaflet manipule `window` : la carte n'est rendue que dans le navigateur.
@@ -50,6 +50,21 @@ export default function DashboardPage() {
   const [data, setData] = useState<DesertMapData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [freshness, setFreshness] = useState<string | null>(null);
+
+  // Date des données sur les praticiens : celle de leur publication si elle est
+  // connue, sinon celle de l'import.
+  useEffect(() => {
+    if (!me) return;
+    api<DataSource[]>("/api/sources")
+      .then((sources) => {
+        const rpps = sources.find((source) => source.name === "rpps");
+        if (!rpps) return;
+        const day = new Date(rpps.source_date ?? rpps.imported_at);
+        setFreshness(day.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }));
+      })
+      .catch(() => undefined);
+  }, [me]);
 
   // Une licence mono-région n'a pas de choix de région à faire.
   useEffect(() => {
@@ -120,6 +135,7 @@ export default function DashboardPage() {
         <div>
           <p className="text-sm text-stone-500">
             {me.label} · plan {me.plan_label} · {me.regions.length} région{me.regions.length > 1 ? "s" : ""}
+            {freshness && ` · praticiens à jour au ${freshness}`}
           </p>
           <h1 className="mt-1 text-2xl">Accès aux soins par commune</h1>
         </div>

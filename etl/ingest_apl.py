@@ -24,7 +24,7 @@ from sqlalchemy import text
 
 from app.database import engine, session_scope
 from app.referentiel import SPECIALTIES
-from etl.common import chunked, clear_cache
+from etl.common import chunked, clear_cache, record_import
 
 SPECIALTY = "generaliste"
 _HEADER_SCAN_ROWS = 30
@@ -116,6 +116,7 @@ async def main(path: Path, year: int, sheet: str | None, column: str | None) -> 
           f"(min {values[0]:.2f}, max {values[-1]:.2f})")
     kept = await store(scores, year)
     print(f"✓ {kept} scores enregistrés pour « {SPECIALTIES[SPECIALTY].label} », millésime {year}")
+    await record_import("apl", kept, details=f"millésime {year}")
     if kept < len(scores):
         print(f"  {len(scores) - kept} codes ignorés car absents de la table des communes "
               "(fusions de communes, ou communes non importées)")

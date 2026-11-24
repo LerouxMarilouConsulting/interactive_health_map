@@ -1,9 +1,11 @@
 """Charge les praticiens depuis l'extraction publique de l'Annuaire Santé (RPPS).
 
-    python -m etl.ingest_rpps /chemin/PS_LibreAcces_Personne_activite.txt
+    python -m etl.ingest_rpps --download          # dernière publication de l'ANS
+    python -m etl.ingest_rpps /chemin/ps-libreacces-personne-activite.txt
 
-Fichier : https://annuaire.sante.fr/web/site-pro/extractions-publiques
-(texte, séparateur « | », une ligne par praticien × activité × savoir-faire).
+Source : jeu de données « Annuaire Santé — extractions en libre accès » sur
+data.gouv.fr (texte, séparateur « | », une ligne par praticien × activité ×
+savoir-faire).
 
 Le script ne garde que les spécialités suivies (app.referentiel), géocode les
 adresses par lots auprès du service de la Géoplateforme IGN, puis remplace le
@@ -16,10 +18,12 @@ import asyncio
 import csv
 import hashlib
 import io
+import re
 import sys
+import tempfile
 from collections import Counter
 from collections.abc import Iterator
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -29,7 +33,7 @@ from tqdm import tqdm
 from app.config import get_settings
 from app.database import engine, session_scope
 from app.referentiel import RPPS_CODE_TO_SPECIALTY
-from etl.common import chunked, clear_cache, with_retries
+from etl.common import chunked, clear_cache, get_json, record_import, with_retries
 
 BATCH_SIZE = 5000
 # En dessous de ce score, le résultat du géocodeur est trop incertain.
@@ -69,6 +73,66 @@ def normalise_insee(code: str) -> str:
     return code
 
 
+def column_index(header: list[str]) -> dict[str, int]:
+    """Position de chaque champ attendu dans l'en-tête ; s'arrête si une colonne requise manque."""
+    labels = [h.strip().lstrip("\ufeff") for h in header]
+    index = {field: labels.index(label) for field, label in COLUMNS.items() if label in labels}
+    missing = [COLUMNS[f] for f in REQUIRED if f not in index]
+    if missing:
+        raise SystemExit(f"Colonnes absentes du fichier : {', '.join(missing)}")
+    return index
+
+
+def date_from_filename(name: str) -> date | None:
+    """Date d'extraction portée par le nom du fichier (…_AAAAMMJJhhmm.txt), si présente."""
+    match = re.search(r"(20\d{2})(\d{2})(\d{2})\d{4}\D*$", name)
+    try:
+        return date(*map(int, match.groups())) if match else None
+    except ValueError:
+        return None
+
+
+# --- Téléchargement depuis data.gouv.fr ---------------------------------------
+
+MIN_FILE_SIZE = 50_000_000  # le fichier complet pèse plusieurs centaines de Mo
+
+
+async def find_resource(client: httpx.AsyncClient) -> dict:
+    """Repère le fichier « personne-activité » dans le jeu de données de l'ANS."""
+    dataset = await get_json(client, get_settings().rpps_dataset_url, {})
+    for resource in dataset.get("resources", []):
+        title = re.sub(r"[^a-z]", "", str(resource.get("title", "")).lower())
+        if "personneactivite" in title:
+            modified = str(resource.get("last_modified") or "")[:10]
+            return {
+                "title": resource["title"],
+                # « latest » est l'adresse stable ; « url » change à chaque publication.
+                "url": resource.get("latest") or resource["url"],
+                "size": resource.get("filesize"),
+                "date": date.fromisoformat(modified) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", modified) else None,
+            }
+    raise SystemExit("Fichier « personne-activité » introuvable dans le jeu de données data.gouv.fr "
+                     f"({get_settings().rpps_dataset_url}).")
+
+
+async def download(client: httpx.AsyncClient, url: str, destination: Path) -> int:
+    """Télécharge vers un fichier, sans tout charger en mémoire. Renvoie la taille."""
+    async def call() -> int:
+        size = 0
+        async with client.stream("GET", url, follow_redirects=True) as response:
+            response.raise_for_status()
+            with open(destination, "wb") as f:
+                async for chunk in response.aiter_bytes(1 << 20):
+                    f.write(chunk)
+                    size += len(chunk)
+            expected = response.headers.get("content-length")
+            if expected and "content-encoding" not in response.headers and int(expected) != size:
+                raise httpx.TransportError(f"téléchargement tronqué ({size} octets sur {expected})")
+        return size
+
+    return await with_retries(call)
+
+
 def _encoding(path: Path) -> str:
     with open(path, "rb") as f:
         sample = f.read(200_000)
@@ -86,11 +150,7 @@ def read_sites(path: Path, unmapped: Counter | None = None) -> Iterator[dict]:
     seen: set[str] = set()
     with open(path, encoding=_encoding(path), newline="") as f:
         reader = csv.reader(f, delimiter="|")
-        header = [h.strip() for h in next(reader)]
-        index = {field: header.index(label) for field, label in COLUMNS.items() if label in header}
-        missing = [COLUMNS[f] for f in REQUIRED if f not in index]
-        if missing:
-            raise SystemExit(f"Colonnes absentes du fichier : {', '.join(missing)}")
+        index = column_index(next(reader))
 
         def get(row: list[str], field: str) -> str:
             i = index.get(field)
@@ -224,9 +284,10 @@ async def ingest(path: Path, client: httpx.AsyncClient, keep_stale: bool = False
         stats["placés au centre de leur commune"] = loaded - stats["géocodés à l'adresse"]
 
         # Garde-fou : un fichier tronqué ou erroné ne doit pas vider la base.
+        suspicious = not keep_stale and loaded < before * 0.5
         if keep_stale:
             pass
-        elif loaded < before * 0.5:
+        elif suspicious:
             print(f"⚠ Le fichier ne contient que {loaded} lieux contre {before} en base : "
                   "anciennes lignes conservées. Vérifiez le fichier.")
         else:
@@ -234,7 +295,7 @@ async def ingest(path: Path, client: httpx.AsyncClient, keep_stale: bool = False
                 text("DELETE FROM practitioners WHERE updated_at < :t"), {"t": started})
             stats["retirés (absents du nouveau fichier)"] = removed.rowcount
 
-    return {"stats": dict(stats), "unmapped": unmapped}
+    return {"stats": dict(stats), "unmapped": unmapped, "suspicious": suspicious}
 
 
 def report(result: dict) -> None:
@@ -248,20 +309,42 @@ def report(result: dict) -> None:
             print(f"  {n:>8}  {code}  {label}")
 
 
-async def main(path: Path, keep_stale: bool) -> None:
+async def main(path: Path | None, keep_stale: bool) -> None:
+    """Importe `path`, ou la dernière publication de l'ANS si `path` est None."""
     async with httpx.AsyncClient(timeout=300) as client:
-        result = await ingest(path, client, keep_stale)
+        with tempfile.TemporaryDirectory() as tmp:
+            if path is None:
+                resource = await find_resource(client)
+                path = Path(tmp) / "rpps.txt"
+                print(f"Téléchargement de « {resource['title']} » (publié le {resource['date'] or '?'})…")
+                size = await download(client, resource["url"], path)
+                print(f"  {size / 1e6:.0f} Mo")
+                if size < MIN_FILE_SIZE:
+                    sys.exit("Fichier anormalement petit : import abandonné, données inchangées.")
+                source_date, origin = resource["date"], "téléchargé depuis data.gouv.fr"
+            else:
+                source_date, origin = date_from_filename(path.name), f"fichier {path.name}"
+            result = await ingest(path, client, keep_stale)
     report(result)
     await clear_cache()
+    if result["suspicious"]:
+        # Code de sortie non nul : une exécution planifiée doit signaler l'anomalie.
+        await engine.dispose()
+        sys.exit(1)
+    await record_import("rpps", result["stats"]["chargés"], source_date, origin)
     await engine.dispose()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("path", type=Path)
+    parser.add_argument("path", type=Path, nargs="?", help="fichier déjà téléchargé")
+    parser.add_argument("--download", action="store_true",
+                        help="télécharger la dernière publication depuis data.gouv.fr")
     parser.add_argument("--keep-stale", action="store_true",
                         help="ne pas retirer les praticiens absents du fichier")
     args = parser.parse_args()
-    if not args.path.is_file():
+    if bool(args.path) == args.download:
+        parser.error("indiquer soit un fichier, soit --download")
+    if args.path and not args.path.is_file():
         sys.exit(f"Fichier introuvable : {args.path}")
     asyncio.run(main(args.path, args.keep_stale))

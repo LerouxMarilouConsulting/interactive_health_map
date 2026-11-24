@@ -1,0 +1,33 @@
+# Vérifie chaque semaine que les sources externes (fichier RPPS, API Géo,
+# géocodeur) répondent toujours au format attendu par les imports. Un échec
+# signale un changement chez un fournisseur avant qu'il ne casse un import.
+# Également lancé quand le code des imports change.
+name: Sources de données
+
+on:
+  schedule:
+    - cron: "23 5 * * 1" # chaque lundi, à 5 h 23 UTC
+  workflow_dispatch:
+  push:
+    paths:
+      - "etl/**"
+      - "app/referentiel.py"
+      - ".github/workflows/sources.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  sources:
+    name: Sources externes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python -m etl.check_sources
