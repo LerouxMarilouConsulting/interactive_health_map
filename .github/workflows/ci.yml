@@ -1,12 +1,17 @@
-# Tests exécutés à chaque commit poussé, sur toutes les branches.
+# Tests exécutés à chaque commit poussé. Sur main, ils sont lancés par
+# release.yml, qui ne publie une version que s'ils passent.
 name: Tests
 
 on:
   push:
+    branches-ignore: [main]
+  workflow_call:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # Sur une branche, un nouveau commit remplace le précédent. Sur main, chaque
+  # commit va au bout : sa version en dépend.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -63,3 +68,53 @@ jobs:
       - run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+
+  stack:
+    name: Déploiement à blanc (images + mise à jour sans coupure)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: Configuration de production, en local
+        run: |
+          cat > .env <<'ENV'
+          COMPOSE_FILE=docker-compose.production.yml
+          DOMAIN=http://localhost
+          ACME_EMAIL=ci@example.org
+          DB_PASSWORD=mot-de-passe-de-test
+          ENV
+      - name: Première installation
+        run: scripts/deploy.sh
+      - name: L'API et le portail répondent à travers Caddy
+        run: |
+          # La clé administrateur est capturée sans jamais être affichée.
+          KEY="$(docker compose exec -T api python -m etl.init_db | grep -o 'dm_[0-9a-f]\{8\}_[A-Za-z0-9_-]\{43\}' | head -n1)"
+          echo "::add-mask::$KEY"
+          code() { curl -s -o /dev/null -m 20 -w '%{http_code}' "$@"; }
+          test "$(code http://localhost/)" = 200
+          test "$(code http://localhost/login)" = 200
+          test "$(code http://localhost/api/me)" = 401
+          test "$(code -H "X-API-Key: $KEY" http://localhost/api/me)" = 200
+          test "$(code -H "X-API-Key: $KEY" "http://localhost/api/deserts?specialty=generaliste")" = 200
+      - name: Mise à jour sous trafic, sans aucune requête en échec
+        run: |
+          (
+            while [ ! -f stop ]; do
+              for path in /api/health /; do
+                echo "$(curl -s -o /dev/null -m 30 -w '%{http_code}' "http://localhost$path" || true) $path" >> sonde.log
+              done
+              sleep 0.1
+            done
+          ) &
+          scripts/deploy.sh
+          touch stop
+          wait
+          total="$(wc -l < sonde.log)"
+          echecs="$(grep -vc '^200 ' sonde.log || true)"
+          echo "$total requêtes pendant la mise à jour, $echecs en échec"
+          grep -v '^200 ' sonde.log | sort | uniq -c || true
+          test "$echecs" -eq 0
+          test "$total" -ge 100
+      - name: Journaux en cas d'échec
+        if: failure()
+        run: docker compose logs --tail 80

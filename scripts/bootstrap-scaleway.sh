@@ -13,7 +13,7 @@ export DEBIAN_FRONTEND=noninteractive
 echo "== Mises à jour système"
 apt-get update -q
 apt-get upgrade -y -q
-apt-get install -y -q ca-certificates curl git tmux ufw fail2ban unattended-upgrades
+apt-get install -y -q ca-certificates curl git rsync tmux ufw fail2ban unattended-upgrades
 
 echo "== Docker"
 if ! command -v docker >/dev/null; then

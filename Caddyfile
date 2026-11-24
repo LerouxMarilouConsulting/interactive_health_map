@@ -4,6 +4,18 @@
 	email {$ACME_EMAIL}
 }
 
+# Mise à jour sans coupure : pendant un déploiement, deux conteneurs du même
+# service coexistent. Caddy redemande leurs adresses toutes les 2 secondes et,
+# si une connexion échoue (conteneur en cours d'arrêt), réessaie sur l'autre
+# pendant 15 secondes au lieu de renvoyer une erreur.
+(en_continu) {
+	dynamic a {args[0]} {args[1]} {
+		refresh 2s
+	}
+	lb_try_duration 15s
+	lb_try_interval 250ms
+}
+
 {$DOMAIN} {
 	encode zstd gzip
 
@@ -17,11 +29,15 @@
 
 	# L'API, y compris sa documentation (/api/docs).
 	handle /api/* {
-		reverse_proxy api:8000
+		reverse_proxy {
+			import en_continu api 8000
+		}
 	}
 
 	# Tout le reste : le portail.
 	handle {
-		reverse_proxy web:3000
+		reverse_proxy {
+			import en_continu web 3000
+		}
 	}
 }

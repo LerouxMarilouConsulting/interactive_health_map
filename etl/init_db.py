@@ -2,6 +2,7 @@
 
     python -m etl.init_db            # schéma + clé admin
     python -m etl.init_db --demo     # ajoute des licences de démonstration
+    python -m etl.init_db --schema-only   # schéma seul, aucune clé affichée
 
 Les clés ne sont affichées qu'ici, une seule fois. En cas de perte, supprimer
 les lignes de la table `licenses` puis relancer la commande.
@@ -36,9 +37,12 @@ async def create_licenses(profiles: list[dict]) -> list[tuple[dict, str]]:
     return created
 
 
-async def main(demo: bool) -> None:
+async def main(demo: bool, schema_only: bool = False) -> None:
     await init_schema()
     print("✓ Schéma à jour")
+    if schema_only:
+        await engine.dispose()
+        return
 
     async with session_scope() as session:
         existing = await session.scalar(select(func.count()).select_from(License))
@@ -59,4 +63,7 @@ async def main(demo: bool) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--demo", action="store_true", help="créer aussi des licences de démonstration")
-    asyncio.run(main(parser.parse_args().demo))
+    parser.add_argument("--schema-only", action="store_true",
+                        help="ne créer aucune clé (utilisé par le déploiement automatique)")
+    args = parser.parse_args()
+    asyncio.run(main(args.demo, args.schema_only))

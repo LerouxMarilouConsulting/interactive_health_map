@@ -24,6 +24,7 @@ gh api --method PUT "repos/$REPO/branches/main/protection" --input - <<'JSON'
     "contexts": [
       "API (ruff + pytest)",
       "Portail (types + build)",
+      "Déploiement à blanc (images + mise à jour sans coupure)",
       "Nommage (branche, titre, commits)"
     ]
   },

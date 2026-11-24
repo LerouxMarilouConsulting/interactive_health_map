@@ -26,13 +26,32 @@ services:
       - api
       - web
 
+  # api et web sont mis à jour sans coupure par scripts/deploy.sh : un second
+  # conteneur démarre à côté de l'ancien, qui n'est arrêté qu'une fois le nouveau
+  # en bonne santé. D'où les contrôles de santé, et l'absence de nom de conteneur
+  # ou de port publié (deux exemplaires doivent pouvoir coexister).
   web:
     build: ./web
     restart: unless-stopped
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 6
+      start_period: 20s
 
   api:
     build: .
     restart: unless-stopped
+    # Laisse le temps aux cartes en cours de calcul (60 s au plus) de se terminer.
+    stop_grace_period: 75s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 6
+      start_period: 20s
     environment:
       DATABASE_URL: postgresql+asyncpg://desertmed:${DB_PASSWORD:?définir DB_PASSWORD dans .env}@db:5432/desertmed
       REDIS_URL: redis://cache:6379/0
