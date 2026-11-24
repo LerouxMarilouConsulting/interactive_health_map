@@ -77,10 +77,18 @@ format des sources externes est contrôlé chaque semaine
 (`python -m etl.check_sources`) : voir [DEPLOYMENT.md](DEPLOYMENT.md), étape 8.
 La date des données est affichée dans le tableau de bord.
 
-Chaque import du RPPS enregistre une photo mensuelle des indicateurs (table
-`indicator_history`, script `etl.snapshot`), car l'import remplace les
-praticiens : c'est cette photo qui permet de suivre un territoire dans le
-temps. L'historique commence donc au premier import.
+Chaque import du RPPS enregistre une photo mensuelle des indicateurs (script
+`etl.snapshot`), car l'import remplace les praticiens : c'est cette photo qui
+permet de suivre un territoire dans le temps. Les trois modes sont suivis :
+
+| Mode | Ce qui est conservé | Rythme |
+|---|---|---|
+| Rayon | praticiens installés et à moins de 5, 10 et 20 km (`indicator_history`) | chaque mois |
+| Temps de trajet | praticiens atteignables, pour chaque isochrone précalculée (`isochrone_history`) | chaque mois |
+| APL | les scores de chaque millésime de la DREES (`access_scores`) | à chaque millésime importé |
+
+L'historique commence au premier import et ne se reconstitue pas après coup.
+Il est réservé aux plans payants.
 
 - **RPPS** — seules les spécialités de `app/referentiel.py` sont chargées. Le
   bilan de fin d'import liste les savoir-faire de médecins non suivis, avec
@@ -111,7 +119,8 @@ curl -H "X-API-Key: dm_…" \
 | `GET /api/health` | État du service (publique) |
 | `GET /api/me` | Périmètre, plan et fonctionnalités de la licence |
 | `GET /api/sources` | Date du dernier import de chaque source de données |
-| `GET /api/history` | Évolution mensuelle sur le périmètre : communes en désert, habitants concernés, praticiens (`specialty`, `radius_km` = 5, 10 ou 20, `threshold`, `region`, `departement`) |
+| `GET /api/history` | Évolution sur le périmètre : communes en désert, habitants concernés, praticiens. `mode` = `radius` (`radius_km` = 5, 10 ou 20), `isochrone` (`transport`, `minutes`) ou `apl` ; un point par mois, ou par millésime pour l'APL. Plans payants |
+| `GET /api/explore` | Les indicateurs en tableau, par `level` = `commune`, `departement` ou `region`, avec les praticiens installés et leur densité. Mêmes paramètres que `/api/deserts` |
 | `POST` · `DELETE /api/session` | Ouverture et fermeture de session du portail |
 | `GET /api/deserts` | La carte : `specialty`, `mode`, `radius_km`, `transport`, `minutes`, `years_ahead`, `threshold`, `region`, `departement` |
 | `GET /api/practitioners` | Praticiens dans une emprise (2 000 au plus) |
@@ -136,8 +145,11 @@ hors périmètre renvoie une erreur 403.
 | `national` National | toutes | toutes | tous | oui | oui |
 | `admin` Administrateur | toutes | toutes | tous + administration | oui | oui |
 
-L'historique mensuel (`/api/history`) est ouvert à tous les plans sauf le
-plan gratuit.
+L'historique (`/api/history`) est ouvert à tous les plans sauf le plan
+gratuit, dans la limite des modes du plan : un plan Pro suit le rayon, les
+plans ARS et au-delà suivent aussi le temps de trajet et l'APL. La page
+**Explorer** du portail présente le tableau des indicateurs (tous les plans)
+et la courbe d'évolution (plans payants).
 
 Ce que chaque plan autorise est défini dans `app/referentiel.py` et contrôlé
 par l'API. La page Tarifs du portail (`web/lib/referentiel.ts`) en est une

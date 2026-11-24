@@ -212,10 +212,17 @@ des territoires :
   `indicator_history`) : par commune et par spécialité, les praticiens
   installés et ceux à moins de 5, 10 et 20 km. `GET /api/history` en tire
   l'évolution mois par mois. Compter de l'ordre de 40 Mo par mois, d'après un
-  essai sur un jeu de taille nationale ;
+  essai sur un jeu de taille nationale. Si des isochrones sont précalculées,
+  la photo compte aussi les praticiens atteignables pour chacune (table
+  `isochrone_history`) : une isochrone calculée plus tard n'a d'historique
+  qu'à partir de son premier mois ;
 - il **archive le fichier source**, compressé, dans le bucket des sauvegardes
   (étape 11), sous `rpps/`. Sans cette configuration, le fichier n'est pas
   conservé et l'import se poursuit normalement.
+
+L'APL suit un autre rythme : chaque millésime importé par `etl.ingest_apl`
+est conservé à côté des précédents, la carte utilisant le plus récent. Une
+base créée par une version antérieure est mise à niveau au démarrage.
 
 L'historique commence au premier import : il ne se reconstitue pas après coup
 depuis la base. Pour rattraper un mois, réimportez son fichier archivé puis

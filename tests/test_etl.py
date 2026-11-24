@@ -446,3 +446,21 @@ def test_check_sources_detects_a_wrong_geocoding(run):
             return await exit_message(lambda: check_sources.check_geocoder(c))
 
     assert "mal localisée" in run(scenario)
+
+
+def test_schema_upgrade_adds_year_to_apl_key(run):
+    """Une base créée avant l'historique de l'APL est mise à niveau par init_schema."""
+    from app.database import engine, init_schema
+
+    async def scenario():
+        async with engine.begin() as conn:
+            await conn.execute(text("ALTER TABLE access_scores DROP CONSTRAINT access_scores_pkey"))
+            await conn.execute(text("ALTER TABLE access_scores ADD PRIMARY KEY (insee, specialty)"))
+        await init_schema()
+        await init_schema()  # rejouable sans erreur
+        async with engine.connect() as conn:
+            return (await conn.execute(text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conrelid = 'access_scores'::regclass AND contype = 'p'"))).scalar_one()
+
+    assert run(scenario) == "PRIMARY KEY (insee, specialty, year)"
