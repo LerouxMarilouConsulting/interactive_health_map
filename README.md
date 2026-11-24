@@ -7,6 +7,8 @@ licence ouvre une ou plusieurs régions, et rien d'autre.
 - **Imports** des données publiques : communes, praticiens, APL, isochrones (`etl/`)
 - **Portail** Next.js : carte, exports, administration des licences (`web/`)
 - **Déploiement** Docker Compose derrière Caddy : voir [DEPLOYMENT.md](DEPLOYMENT.md)
+- **Démonstration** : [docs/simulation-interface.html](docs/simulation-interface.html), une
+  simulation du portail sur données fictives, à ouvrir directement dans un navigateur
 
 Ce dépôt remplace une première version qui n'avait jamais été exécutée contre
 une base réelle. Les écarts sont listés dans [CHANGELOG.md](CHANGELOG.md).

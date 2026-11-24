@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Déserts médicaux — simulation de l'interface</title>
+<style>
+  :root {
+    --brand-50: #eef4fb; --brand-100: #d9e6f5; --brand-500: #185fa5; --brand-700: #0c447c; --brand-900: #042c53;
+    --stone-50: #fafaf9; --stone-100: #f5f5f4; --stone-200: #e7e5e4; --stone-300: #d6d3d1;
+    --stone-500: #78716c; --stone-600: #57534e; --stone-700: #44403c; --stone-900: #1c1917;
+    --desert: #a32d2d; --fragile: #d98a1c; --covered: #4f8a1d; --unknown: #a8a29e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--stone-50); color: var(--stone-900);
+         font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  h1, h2 { margin: 0; font-weight: 600; letter-spacing: -0.015em; }
+  button, select, input { font: inherit; color: inherit; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
+
+  .simbar { background: var(--brand-900); color: #fff; font-size: 13px; }
+  .simbar .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 8px; padding-bottom: 8px; }
+  .simbar select { background: #fff; color: var(--stone-900); border: 0; border-radius: 6px; padding: 4px 8px; max-width: 100%; }
+  .simbar .note { opacity: .8; margin-left: auto; }
+
+  header.site { background: #fff; border-bottom: 1px solid var(--stone-200); }
+  header.site .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 14px; padding-bottom: 14px; }
+  .logo { font-size: 18px; font-weight: 600; color: var(--brand-900); }
+  nav button { background: none; border: 0; padding: 6px 10px; border-radius: 6px; cursor: pointer; color: var(--stone-600); }
+  nav button:hover { color: var(--stone-900); }
+  nav button.on { background: var(--brand-50); color: var(--brand-700); font-weight: 500; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; padding: 8px 14px;
+         font-size: 13px; font-weight: 500; cursor: pointer; border: 1px solid var(--stone-300); background: #fff; color: var(--stone-700); }
+  .btn:hover { background: var(--stone-100); }
+  .btn.primary { background: var(--brand-700); border-color: var(--brand-700); color: #fff; }
+  .btn.primary:hover { background: var(--brand-900); }
+  .btn.danger { border-color: #fecaca; color: #b91c1c; }
+  .btn.small { padding: 4px 10px; font-size: 12px; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .card { background: #fff; border: 1px solid var(--stone-200); border-radius: 8px; padding: 22px; }
+  .label { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 11px; font-weight: 500;
+           text-transform: uppercase; letter-spacing: .06em; color: var(--stone-500); }
+  .label b { font: 12px ui-monospace, Menlo, monospace; color: var(--stone-900); text-transform: none; letter-spacing: 0; }
+  .input { width: 100%; border: 1px solid var(--stone-300); border-radius: 6px; background: #fff; padding: 7px 10px; }
+  input[type=range] { width: 100%; accent-color: var(--brand-700); }
+  .hint { font-size: 12px; color: var(--stone-500); margin: 4px 0 0; }
+
+  .view { display: none; padding: 28px 0 48px; }
+  .view.on { display: block; }
+  .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
+  .head p { margin: 0; color: var(--stone-500); font-size: 13px; }
+  .head h1 { font-size: 24px; margin-top: 2px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  .dash { display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: 22px; align-items: start; }
+  .panel { display: grid; gap: 18px; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .seg button { border: 1px solid var(--stone-200); background: #fff; border-radius: 5px; padding: 6px 4px; font-size: 12px; cursor: pointer; }
+  .seg button.on { background: var(--brand-700); border-color: var(--brand-700); color: #fff; }
+  .seg button:disabled { opacity: .4; cursor: not-allowed; }
+  .sep { border-top: 1px solid var(--stone-200); padding-top: 16px; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .stat { background: var(--stone-100); border-radius: 8px; padding: 12px; min-width: 0; }
+  .stat .k { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--stone-500); }
+  .stat .v { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .stat .h { font-size: 12px; color: var(--stone-500); }
+  .bad { color: var(--desert); } .good { color: var(--covered); }
+
+  .mapbox { position: relative; height: 600px; border: 1px solid var(--stone-200); border-radius: 8px; background: #e9eef2; overflow: hidden; touch-action: none; }
+  .mapbox canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+  .zoom { position: absolute; top: 10px; left: 10px; display: grid; border: 1px solid var(--stone-300); border-radius: 6px; overflow: hidden; }
+  .zoom button { width: 30px; height: 30px; border: 0; background: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
+  .zoom button + button { border-top: 1px solid var(--stone-200); }
+  .tip { position: absolute; pointer-events: none; background: #fff; border: 1px solid var(--stone-300); border-radius: 6px;
+         padding: 6px 9px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; white-space: nowrap; z-index: 2; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; font-size: 12px; color: var(--stone-600); }
+  .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+
+  .tablebox { overflow-x: auto; padding: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--stone-500);
+       background: var(--stone-50); border-bottom: 1px solid var(--stone-200); padding: 10px 14px; font-weight: 500; }
+  td { padding: 10px 14px; border-bottom: 1px solid var(--stone-100); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  .mono { font: 12px ui-monospace, Menlo, monospace; color: var(--stone-500); }
+  .badge { display: inline-block; border-radius: 4px; padding: 1px 7px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .b-ok { background: #f0fdf4; color: #166534; } .b-no { background: #fef2f2; color: #991b1b; } .b-warn { background: #fffbeb; color: #92400e; }
+  .issued { border-color: var(--brand-500); background: var(--brand-50); margin-bottom: 20px; }
+  .issued code { display: block; background: #fff; border-radius: 5px; padding: 10px; margin: 10px 0; word-break: break-all; font: 13px ui-monospace, Menlo, monospace; }
+  .formgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .regions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 12px; font-size: 13px; }
+
+  .plans { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
+  .plan { display: flex; flex-direction: column; }
+  .plan.hl { border-color: var(--brand-500); box-shadow: 0 0 0 3px var(--brand-100); }
+  .plan h2 { font-size: 17px; }
+  .plan .price { font-size: 28px; font-weight: 600; margin-top: 18px; }
+  .plan ul { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 6px; color: var(--stone-700); }
+  .plan li::before { content: "✓ "; color: var(--brand-700); }
+
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--stone-900); color: #fff;
+           padding: 9px 16px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.on { opacity: 1; }
+
+  @media (max-width: 1000px) { .dash { grid-template-columns: 1fr; } .plans { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 640px) {
+    .wrap { padding: 0 16px; } .stats { grid-template-columns: repeat(2, 1fr); } .plans, .formgrid { grid-template-columns: 1fr; }
+    .regions { grid-template-columns: repeat(2, 1fr); } .mapbox { height: 440px; } .simbar .note { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+
+<div class="simbar"><div class="wrap">
+  <label for="licence"><b>Simulation</b> · licence connectée :</label>
+  <select id="licence"></select>
+  <span class="note">Données fictives générées dans votre navigateur : aucune commune ni aucun praticien réel.</span>
+</div></div>
+
+<header class="site"><div class="wrap">
+  <span class="logo">Déserts médicaux</span>
+  <nav>
+    <button data-view="dashboard" class="on">Tableau de bord</button>
+    <button data-view="admin" id="nav-admin">Administration</button>
+    <button data-view="pricing">Tarifs</button>
+  </nav>
+</div></header>
+
+<!-- ============ Tableau de bord ============ -->
+<section class="view on" id="view-dashboard"><div class="wrap">
+  <div class="head">
+    <div><p id="who"></p><h1>Accès aux soins par commune</h1></div>
+    <div class="actions" id="exports">
+      <button class="btn small" data-export="csv">Export CSV</button>
+      <button class="btn small" data-export="geojson">Export GeoJSON</button>
+      <button class="btn small" data-export="shp">Export Shapefile</button>
+    </div>
+  </div>
+
+  <div class="dash">
+    <aside class="card panel">
+      <div>
+        <span class="label">Méthode</span>
+        <div class="seg" id="modes">
+          <button data-mode="radius">Rayon</button>
+          <button data-mode="isochrone">Temps de trajet</button>
+          <button data-mode="apl">APL DREES</button>
+        </div>
+      </div>
+      <div id="region-box">
+        <label class="label" for="region">Région</label>
+        <select id="region" class="input"></select>
+      </div>
+      <div>
+        <label class="label" for="specialty">Spécialité</label>
+        <select id="specialty" class="input"></select>
+      </div>
+      <div id="box-radius">
+        <label class="label" for="radius"><span>Rayon à vol d'oiseau</span><b id="radius-v"></b></label>
+        <input type="range" id="radius" min="1" max="50" value="10">
+      </div>
+      <div id="box-iso" style="display:grid;gap:14px">
+        <div>
+          <label class="label" for="transport">Mode de transport</label>
+          <select id="transport" class="input">
+            <option value="driving">Voiture</option><option value="cycling">Vélo</option><option value="walking">À pied</option>
+          </select>
+        </div>
+        <div>
+          <label class="label" for="minutes">Temps de trajet</label>
+          <select id="minutes" class="input">
+            <option value="10">10 minutes</option><option value="20" selected>20 minutes</option><option value="30">30 minutes</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="label" for="threshold"><span id="threshold-l"></span><b id="threshold-v"></b></label>
+        <input type="range" id="threshold" min="1" max="10" step="1" value="2">
+      </div>
+      <div class="sep" id="box-horizon">
+        <label class="label" for="horizon"><span>Horizon de projection</span><b id="horizon-v"></b></label>
+        <input type="range" id="horizon" min="0" max="15" value="0">
+        <p class="hint" id="horizon-h"></p>
+      </div>
+    </aside>
+
+    <div>
+      <div class="stats">
+        <div class="stat"><div class="k">Communes en désert</div><div class="v bad" id="s-deserts">—</div></div>
+        <div class="stat"><div class="k">Habitants concernés</div><div class="v bad" id="s-pop">—</div></div>
+        <div class="stat"><div class="k">Population couverte</div><div class="v good" id="s-cov">—</div></div>
+        <div class="stat"><div class="k" id="s-prac-k">Praticiens du territoire</div><div class="v" id="s-prac">—</div><div class="h" id="s-prac-h"></div></div>
+      </div>
+      <div class="mapbox" id="mapbox">
+        <canvas id="map"></canvas>
+        <div class="zoom"><button id="zin" aria-label="Zoomer">+</button><button id="zout" aria-label="Dézoomer">−</button></div>
+        <div class="tip" id="tip"></div>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--desert)"></i>Désert (sous le seuil)</span>
+        <span><i class="dot" style="background:var(--fragile)"></i>Fragile (moins de 2 fois le seuil)</span>
+        <span><i class="dot" style="background:var(--covered)"></i>Couvert</span>
+        <span><i class="dot" style="background:var(--brand-500)"></i>Praticiens (en zoomant)</span>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<!-- ============ Administration ============ -->
+<section class="view" id="view-admin"><div class="wrap">
+  <div class="head">
+    <div><p>Administration</p><h1>Licences</h1></div>
+    <div class="actions"><button class="btn primary" id="new-btn">Nouvelle licence</button></div>
+  </div>
+  <div class="card issued" id="issued" style="display:none">
+    <b id="issued-t"></b>
+    <div class="hint" style="color:var(--stone-700)">Copiez-la maintenant et transmettez-la par un canal sûr : elle ne sera plus jamais affichée.</div>
+    <code id="issued-k"></code>
+    <button class="btn small" id="issued-ok">J'ai noté la clé</button>
+  </div>
+  <form class="card" id="new-form" style="display:none;margin-bottom:20px">
+    <h2 style="font-size:17px;margin-bottom:14px">Nouvelle licence</h2>
+    <div class="formgrid">
+      <div><label class="label" for="f-label">Titulaire</label><input id="f-label" class="input" required placeholder="ARS Bretagne"></div>
+      <div><label class="label" for="f-plan">Plan</label><select id="f-plan" class="input"></select></div>
+    </div>
+    <div style="margin-top:14px"><span class="label">Régions autorisées</span><div class="regions" id="f-regions"></div></div>
+    <div class="actions" style="margin-top:16px"><button class="btn primary">Créer</button><button type="button" class="btn" id="new-cancel">Annuler</button></div>
+  </form>
+  <div class="card tablebox">
+    <table><thead><tr><th>Titulaire</th><th>Plan</th><th>Régions</th><th>Clé</th><th>État</th><th style="text-align:right">Actions</th></tr></thead>
+    <tbody id="lic-rows"></tbody></table>
+  </div>
+  <h2 style="font-size:17px;margin:26px 0 10px">Journal d'audit</h2>
+  <div class="card tablebox"><table><tbody id="audit-rows"></tbody></table></div>
+</div></section>
+
+<!-- ============ Tarifs ============ -->
+<section class="view" id="view-pricing"><div class="wrap">
+  <div style="text-align:center;max-width:620px;margin:10px auto 36px">
+    <h1 style="font-size:32px">Un tarif par périmètre</h1>
+    <p style="color:var(--stone-600)">Vous payez pour le territoire que vous suivez. Les prix sont indicatifs et hors taxes.</p>
+  </div>
+  <div class="plans" id="plans"></div>
+</div></section>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- Référentiels
+const REGIONS = { "11": "Île-de-France", "24": "Centre-Val de Loire", "27": "Bourgogne-Franche-Comté", "28": "Normandie",
+  "32": "Hauts-de-France", "44": "Grand Est", "52": "Pays de la Loire", "53": "Bretagne", "75": "Nouvelle-Aquitaine",
+  "76": "Occitanie", "84": "Auvergne-Rhône-Alpes", "93": "Provence-Alpes-Côte d'Azur", "94": "Corse" };
+// Centres approximatifs, utilisés pour rattacher les communes fictives à une région.
+const REGION_CENTERS = { "11": [2.5, 48.75, 2.6], "24": [1.6, 47.4, 1], "27": [4.8, 47.2, 1], "28": [0.1, 49.1, 1], "32": [2.8, 50.0, 1],
+  "44": [5.8, 48.7, 1], "52": [-0.9, 47.4, 1], "53": [-3.0, 48.2, 1], "75": [0.0, 45.1, 1], "76": [2.1, 43.7, 1],
+  "84": [4.7, 45.4, 1], "93": [6.2, 43.9, 1], "94": [9.1, 42.2, 1] };
+// slug, libellé, âge médian, écart-type, praticiens pour 1 000 habitants, pénalité rurale, APL disponible
+const SPECIALTIES = [
+  ["generaliste", "Médecine générale", 51, 12, 0.85, 0.6, true], ["pediatrie", "Pédiatrie", 49, 11, 0.07, 0.12, false],
+  ["gynecologie-medicale", "Gynécologie médicale", 62, 9, 0.025, 0.1, false], ["ophtalmologie", "Ophtalmologie", 56, 11, 0.055, 0.1, false],
+  ["psychiatrie", "Psychiatrie", 55, 11, 0.13, 0.08, false], ["dermatologie", "Dermatologie", 54, 11, 0.035, 0.08, false],
+  ["cardiologie", "Cardiologie", 53, 11, 0.07, 0.1, false], ["rhumatologie", "Rhumatologie", 54, 11, 0.025, 0.08, false],
+  ["orl", "ORL", 54, 11, 0.03, 0.08, false], ["radiologie", "Radiologie", 52, 11, 0.08, 0.1, false],
+].map(([slug, label, median, sd, ratio, rural, apl]) => ({ slug, label, median, sd, ratio, rural, apl }));
+const FULL = { modes: ["radius", "isochrone", "apl"], all: true, projection: true, exports: true };
+const PLANS = {
+  free: { label: "Gratuit", modes: ["radius"], all: false, projection: false, exports: false },
+  pro: { label: "Pro régional", modes: ["radius"], all: true, projection: true, exports: true },
+  ars: { label: "ARS régionale", ...FULL }, multi: { label: "Multi-régions", ...FULL },
+  national: { label: "National", ...FULL }, admin: { label: "Administrateur", ...FULL, admin: true },
+};
+const PRICING = [
+  ["free", "0 €", "sans limite de durée", "Pour découvrir l'outil sur un territoire.", ["1 région", "Médecine générale", "Carte par rayon", "Sans export ni projection"]],
+  ["pro", "290 €", "par mois", "Collectivités, mutuelles régionales, bureaux d'études.", ["1 région", "Les 10 spécialités", "Carte par rayon", "Projection à 15 ans", "Exports CSV, GeoJSON, Shapefile"]],
+  ["ars", "1 500 €", "par mois", "Agences régionales de santé, conseils départementaux.", ["1 région", "Tout le plan Pro", "Indicateur APL de la DREES", "Isochrones : temps de trajet réel"]],
+  ["multi", "4 900 €", "par mois", "Acteurs présents sur plusieurs régions.", ["Plusieurs régions au choix", "Tout le plan ARS"]],
+  ["national", "19 900 €", "par mois", "État, fédérations, recherche.", ["Toutes les régions", "Tout le plan ARS"]],
+];
+const DEMO = [
+  { id: "admin", label: "Administrateur", plan: "admin", regions: ["*"] },
+  { id: "ars76", label: "ARS Occitanie", plan: "ars", regions: ["76"] },
+  { id: "multi", label: "Multi-régions Sud", plan: "multi", regions: ["75", "76", "84", "93"] },
+  { id: "pro53", label: "Pro régional — Bretagne", plan: "pro", regions: ["53"] },
+  { id: "free11", label: "Gratuit — Île-de-France", plan: "free", regions: ["11"] },
+];
+
+// ---------------------------------------------------------------- Territoire fictif
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const rand = rng(20261124);
+const gauss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+
+const MAINLAND = [[2.55,51.09],[4.2,49.95],[5.8,49.5],[8.2,48.97],[7.6,47.6],[6.1,46.3],[6.8,45.9],[7.0,45.2],[6.6,44.1],[7.7,43.75],
+  [6.2,43.05],[4.8,43.35],[3.2,43.2],[3.1,42.45],[1.8,42.35],[0.7,42.7],[-1.75,43.35],[-1.2,44.6],[-1.15,45.7],[-2.2,46.9],
+  [-2.5,47.5],[-4.4,47.8],[-4.75,48.4],[-3.5,48.85],[-1.6,48.65],[-1.9,49.7],[-1.2,49.65],[0.1,49.5],[1.5,50.1],[1.6,50.9]];
+const CORSICA = [[9.35,43.0],[9.55,42.1],[9.2,41.4],[8.6,41.9],[8.6,42.6],[9.1,42.9]];
+function inside(poly, x, y) { let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+const inFrance = (x, y) => inside(MAINLAND, x, y) || inside(CORSICA, x, y);
+
+const CITIES = [[2.35,48.86,10],[4.84,45.76,4],[5.37,43.3,4],[1.44,43.6,3],[-0.58,44.84,3],[-1.55,47.22,2.5],[3.06,50.63,3],[7.75,48.58,2],
+  [-1.68,48.11,2],[7.26,43.7,2],[3.88,43.61,2],[5.72,45.19,1.5],[5.04,47.32,1],[3.08,45.78,1],[0.69,47.39,1],[1.1,49.44,1.5],
+  [-4.49,48.39,1],[1.26,45.83,.8],[4.03,49.26,1],[1.9,47.9,1],[6.18,49.12,1],[-0.37,49.18,1],[-0.55,47.47,1],[2.9,42.69,.8],
+  [-0.37,43.3,.7],[8.74,41.92,.5],[9.45,42.7,.5]];
+const CITY_TOTAL = CITIES.reduce((s, c) => s + c[2], 0);
+
+const A = ["Mont", "Val", "Bois", "Roche", "Champ", "Font", "Belle", "Clair", "Haut", "Vieux", "Neuf", "Grand", "Pré", "Aigue", "Castel", "Mar", "Ber", "Lan", "Pont", "Ver"];
+const B = ["ville", "mont", "court", "ac", "y", "ay", "ières", "ans", "oux", "ec", "fort", "val", "bourg", "rieux", "az", "an", "igny", "ac"];
+const SAINTS = ["Martin", "Julien", "Pierre", "Jean", "Aubin", "Léger", "Germain", "Étienne", "Marie", "Anne", "Colombe"];
+const RIVERS = ["Loire", "Seine", "Lot", "Cher", "Aude", "Isère", "Vire", "Aisne", "Dore", "Orne"];
+const pick = (list) => list[Math.floor(rand() * list.length)];
+function commName() { const r = rand();
+  let name = r < 0.22 ? (rand() < 0.8 ? "Saint-" : "Sainte-") + pick(SAINTS)
+           : (r < 0.32 ? pick(["La ", "Le ", "Les "]) : "") + pick(A) + pick(B);
+  if (rand() < 0.18) name += "-sur-" + pick(RIVERS); return name; }
+function regionOf(lon, lat) { let best = null, bd = Infinity;
+  for (const [code, [x, y, w]] of Object.entries(REGION_CENTERS)) { const d = Math.hypot((lon - x) * 0.69, lat - y) * w; if (d < bd) { bd = d; best = code; } }
+  return inside(CORSICA, lon, lat) ? "94" : best === "94" ? "93" : best; }
+function terrain(lon, lat) { // 1 = plaine ; plus bas = relief, donc trajets plus lents
+  const mountain = (lon > 5.7 && lat < 46.6) || lat < 43.05 || Math.hypot((lon - 2.9) * 0.7, lat - 45.0) < 1.0 || lon > 8.5;
+  return (mountain ? 0.5 : 0.88) + rand() * 0.12; }
+
+const COMMUNES = [];
+function addCommune(lon, lat, pop, rural) {
+  COMMUNES.push({ id: COMMUNES.length, name: commName(), lon, lat, pop: Math.round(pop), rural, region: regionOf(lon, lat), terrain: terrain(lon, lat) }); }
+while (COMMUNES.length < 1700) { const lon = -5 + rand() * 15, lat = 41.3 + rand() * 10; if (inFrance(lon, lat)) addCommune(lon, lat, 180 + rand() * rand() * 2600, true); }
+while (COMMUNES.length < 2850) { let t = rand() * CITY_TOTAL, city = CITIES[0]; for (const c of CITIES) { if ((t -= c[2]) <= 0) { city = c; break; } }
+  const s = 0.1 + 0.055 * Math.sqrt(city[2]), lon = city[0] + gauss() * s / 0.69, lat = city[1] + gauss() * s;
+  if (inFrance(lon, lat)) addCommune(lon, lat, 1500 + rand() * rand() * 9000 * city[2], false); }
+
+// Grille spatiale : cellule de 0,25°.
+const cellKey = (lon, lat) => Math.floor((lon + 6) * 4) * 100 + Math.floor((lat - 41) * 4);
+function buildGrid(points) { const g = new Map(); for (const p of points) { const k = cellKey(p.lon, p.lat); (g.get(k) || g.set(k, []).get(k)).push(p); } return g; }
+function forNear(grid, c, km, fn) { const dLat = km / 111.2, cos = Math.cos(c.lat * Math.PI / 180), dLon = km / (111.2 * cos);
+  for (let ix = Math.floor((c.lon - dLon + 6) * 4); ix <= Math.floor((c.lon + dLon + 6) * 4); ix++)
+    for (let iy = Math.floor((c.lat - dLat - 41) * 4); iy <= Math.floor((c.lat + dLat - 41) * 4); iy++) {
+      const cell = grid.get(ix * 100 + iy); if (!cell) continue;
+      for (const p of cell) { const dx = (p.lon - c.lon) * 111.2 * cos, dy = (p.lat - c.lat) * 111.2, d = Math.hypot(dx, dy); if (d <= km) fn(p, d); } } }
+
+const PRACTITIONERS = {}, GRIDS = {};
+function practitioners(slug) { if (PRACTITIONERS[slug]) return PRACTITIONERS[slug];
+  const spec = SPECIALTIES.find((s) => s.slug === slug), r = rng(slug.length * 7919 + slug.charCodeAt(0)), list = [];
+  for (const c of COMMUNES) { const n = Math.floor(c.pop / 1000 * spec.ratio * (c.rural ? spec.rural : 1) + r());
+    for (let i = 0; i < n; i++) list.push({ lon: c.lon + (r() - 0.5) * 0.03, lat: c.lat + (r() - 0.5) * 0.02, ci: c.id }); }
+  GRIDS[slug] = buildGrid(list); return (PRACTITIONERS[slug] = list); }
+const COMMUNE_GRID = buildGrid(COMMUNES);
+let APL = null; // indicateur simulé : consultations accessibles par an et par habitant
+function apl() { if (APL) return APL; practitioners("generaliste"); const w = (d) => d < 5 ? 1 : d < 10 ? 0.5 : 0.25;
+  APL = COMMUNES.map((c) => { let offer = 0, demand = 0; forNear(GRIDS.generaliste, c, 15, (p, d) => { offer += w(d); });
+    forNear(COMMUNE_GRID, c, 15, (o, d) => { demand += o.pop * w(d); }); return demand ? Math.round(4300 * offer / demand * 100) / 100 : 0; });
+  return APL; }
+
+// Projection : même modèle que l'application (départ en retraite logistique, μ = 67, σ = 2,5).
+const survival = (a) => 1 / (1 + Math.exp((a - 67) / 2.5));
+const RET = {};
+function retention(slug, h) { if (!h) return 1; const key = slug + h; if (RET[key]) return RET[key];
+  const s = SPECIALTIES.find((x) => x.slug === slug); let total = 0, sum = 0;
+  for (let i = 0; i < 400; i++) { const a = 27 + (i + 0.5) * 53 / 400, wt = Math.exp(-0.5 * ((a - s.median) / s.sd) ** 2); total += wt * survival(a + h) / survival(a); sum += wt; }
+  return (RET[key] = total / sum); }
+
+// ---------------------------------------------------------------- État et calcul
+const $ = (id) => document.getElementById(id);
+const fr = (n, d = 0) => n.toLocaleString("fr-FR", { maximumFractionDigits: d });
+const state = { licence: DEMO[0], mode: "radius", specialty: "generaliste", region: "" };
+const SPEED = { driving: 0.8, cycling: 0.25, walking: 0.08 }; // km par minute en plaine
+let result = [], view = { cx: 2.5, cy: 46.5, scale: 60 }, fitScale = 60, scopeKey = "";
+
+const plan = () => PLANS[state.licence.plan];
+const allowed = () => state.licence.regions.includes("*") ? Object.keys(REGIONS) : state.licence.regions;
+
+function compute() {
+  const regions = state.region ? [state.region] : allowed(), spec = state.specialty;
+  const threshold = +$("threshold").value, h = state.mode === "apl" ? 0 : +$("horizon").value, rate = retention(spec, h);
+  const scope = COMMUNES.filter((c) => regions.includes(c.region)); practitioners(spec);
+  result = scope.map((c) => { let count = null, value;
+    if (state.mode === "apl") value = apl()[c.id];
+    else { const km = state.mode === "radius" ? +$("radius").value : +$("minutes").value * SPEED[$("transport").value] * c.terrain;
+      count = 0; forNear(GRIDS[spec], c, km, () => count++); value = Math.round(count * rate * 100) / 100; }
+    return { c, count, value, desert: value < threshold }; });
+  const inScope = new Set(scope.map((c) => c.id)), supply = PRACTITIONERS[spec].filter((p) => inScope.has(p.ci)).length;
+  const pop = scope.reduce((s, c) => s + c.pop, 0), deserts = result.filter((r) => r.desert), dpop = deserts.reduce((s, r) => s + r.c.pop, 0);
+  $("s-deserts").textContent = fr(deserts.length); $("s-pop").textContent = fr(dpop);
+  $("s-cov").textContent = pop ? fr(100 * (pop - dpop) / pop, 1) + " %" : "—";
+  $("s-prac-k").textContent = h ? `Praticiens dans ${h} ans` : "Praticiens du territoire";
+  $("s-prac").textContent = fr(Math.round(supply * rate)); $("s-prac-h").textContent = h ? `${fr(supply)} aujourd'hui` : "";
+  const key = state.licence.id + "|" + state.region; if (key !== scopeKey) { scopeKey = key; fit(scope); }
+  draw();
+}
+
+// ---------------------------------------------------------------- Carte
+const canvas = $("map"), ctx = canvas.getContext("2d"), K = Math.cos(46.5 * Math.PI / 180);
+let W = 0, H = 0;
+function resize() { const box = $("mapbox").getBoundingClientRect(), dpr = window.devicePixelRatio || 1; W = box.width; H = box.height;
+  canvas.width = W * dpr; canvas.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+const px = (lon) => (lon - view.cx) * K * view.scale + W / 2, py = (lat) => -(lat - view.cy) * view.scale + H / 2;
+function fit(points) { if (!points.length || !W) return; let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
+  for (const p of points) { a = Math.min(a, p.lon); b = Math.max(b, p.lon); c = Math.min(c, p.lat); d = Math.max(d, p.lat); }
+  view.cx = (a + b) / 2; view.cy = (c + d) / 2;
+  view.scale = fitScale = Math.min(W / ((b - a + 0.3) * K), H / (d - c + 0.3)) * 0.94; }
+const COLOR = (r, t) => r.value < t ? "#a32d2d" : r.value < 2 * t ? "#d98a1c" : "#4f8a1d";
+const dotR = (c) => Math.max(1.8, Math.min(9, Math.sqrt(c.pop) / 42)) * Math.min(2.4, Math.max(1, Math.sqrt(view.scale / 62)));
+function draw() { if (!W) return; ctx.clearRect(0, 0, W, H);
+  for (const poly of [MAINLAND, CORSICA]) { ctx.beginPath(); poly.forEach(([x, y], i) => i ? ctx.lineTo(px(x), py(y)) : ctx.moveTo(px(x), py(y)));
+    ctx.closePath(); ctx.fillStyle = "#fbfaf8"; ctx.fill(); ctx.strokeStyle = "#cfd6dc"; ctx.lineWidth = 1; ctx.stroke(); }
+  const t = +$("threshold").value;
+  for (const pass of [0, 1, 2]) for (const r of result) { // déserts dessinés en dernier, donc au-dessus
+    const level = r.value < t ? 2 : r.value < 2 * t ? 1 : 0; if (level !== pass) continue;
+    const x = px(r.c.lon), y = py(r.c.lat); if (x < -10 || y < -10 || x > W + 10 || y > H + 10) continue;
+    ctx.beginPath(); ctx.arc(x, y, dotR(r.c), 0, 6.2832); ctx.fillStyle = COLOR(r, t); ctx.globalAlpha = level === 2 ? 0.88 : 0.55; ctx.fill(); }
+  ctx.globalAlpha = 1;
+  if (view.scale > 330) { ctx.fillStyle = "#185fa5"; const ok = new Set(result.map((r) => r.c.id));
+    for (const p of PRACTITIONERS[state.specialty]) { if (!ok.has(p.ci)) continue; const x = px(p.lon), y = py(p.lat);
+      if (x < 0 || y < 0 || x > W || y > H) continue; ctx.beginPath(); ctx.arc(x, y, 2.2, 0, 6.2832); ctx.fill(); } } }
+
+function zoomAt(factor, x = W / 2, y = H / 2) { const lon = view.cx + (x - W / 2) / (K * view.scale), lat = view.cy - (y - H / 2) / view.scale;
+  view.scale = Math.max(fitScale * 0.6, Math.min(2600, view.scale * factor));
+  view.cx = lon - (x - W / 2) / (K * view.scale); view.cy = lat + (y - H / 2) / view.scale; draw(); }
+canvas.addEventListener("wheel", (e) => { e.preventDefault(); const b = canvas.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - b.left, e.clientY - b.top); }, { passive: false });
+$("zin").onclick = () => zoomAt(1.5); $("zout").onclick = () => zoomAt(1 / 1.5);
+let drag = null;
+canvas.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = "grabbing"; });
+canvas.addEventListener("pointerup", () => { drag = null; canvas.style.cursor = "grab"; });
+canvas.addEventListener("pointerleave", () => { $("tip").style.display = "none"; });
+canvas.addEventListener("pointermove", (e) => { const tip = $("tip");
+  if (drag) { view.cx -= (e.clientX - drag.x) / (K * view.scale); view.cy += (e.clientY - drag.y) / view.scale; drag = { x: e.clientX, y: e.clientY }; tip.style.display = "none"; return draw(); }
+  const b = canvas.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top; let best = null, bd = 12;
+  for (const r of result) { const d = Math.hypot(px(r.c.lon) - mx, py(r.c.lat) - my) - dotR(r.c); if (d < bd) { bd = d; best = r; } }
+  if (!best) { tip.style.display = "none"; return; }
+  const what = state.mode === "apl" ? "consultations accessibles par an et par habitant"
+    : state.mode === "radius" ? `praticien(s) à moins de ${$("radius").value} km` : `praticien(s) à moins de ${$("minutes").value} min`;
+  tip.replaceChildren(Object.assign(document.createElement("b"), { textContent: best.c.name }), ` (${REGIONS[best.c.region]})`,
+    document.createElement("br"), `${fr(best.value, 2)} ${what}`, document.createElement("br"), `${fr(best.c.pop)} habitants`);
+  tip.style.display = "block"; tip.style.left = Math.min(mx + 14, W - tip.offsetWidth - 6) + "px"; tip.style.top = Math.max(6, my - 10) + "px"; });
+
+// ---------------------------------------------------------------- Panneau de réglages
+function syncControls() {
+  const p = plan(), spec = SPECIALTIES.find((s) => s.slug === state.specialty);
+  if (!p.all) state.specialty = "generaliste";
+  if (!p.modes.includes(state.mode) || (state.mode === "apl" && !SPECIALTIES.find((s) => s.slug === state.specialty).apl)) state.mode = "radius";
+  $("who").textContent = `${state.licence.label} · plan ${p.label} · ${allowed().length} région${allowed().length > 1 ? "s" : ""}`;
+  $("specialty").replaceChildren(...SPECIALTIES.filter((s) => p.all || s.slug === "generaliste").map((s) => new Option(s.label, s.slug, false, s.slug === state.specialty)));
+  const regs = allowed(); if (state.region && !regs.includes(state.region)) state.region = "";
+  if (regs.length === 1) state.region = regs[0];
+  $("region-box").style.display = regs.length > 1 ? "" : "none";
+  $("region").replaceChildren(new Option("Toutes mes régions", ""), ...regs.map((c) => new Option(REGIONS[c], c, false, c === state.region)));
+  for (const b of $("modes").children) { const m = b.dataset.mode; b.className = m === state.mode ? "on" : "";
+    b.disabled = !p.modes.includes(m) || (m === "apl" && !SPECIALTIES.find((s) => s.slug === state.specialty).apl);
+    b.title = b.disabled ? "Non disponible pour ce plan ou cette spécialité" : ""; }
+  $("box-radius").style.display = state.mode === "radius" ? "" : "none";
+  $("box-iso").style.display = state.mode === "isochrone" ? "grid" : "none";
+  $("box-horizon").style.display = state.mode === "apl" ? "none" : "";
+  $("horizon").disabled = !p.projection; if (!p.projection) $("horizon").value = 0;
+  $("horizon-h").textContent = p.projection ? "Estime l'offre restante après les départs en retraite. Modèle indicatif." : `Non inclus dans le plan ${p.label}.`;
+  const t = $("threshold"), aplMode = state.mode === "apl";
+  if (t.dataset.mode !== state.mode) { t.dataset.mode = state.mode; t.min = aplMode ? 0.5 : 1; t.max = aplMode ? 5 : 10; t.step = aplMode ? 0.1 : 1; t.value = aplMode ? 2.5 : 2; }
+  $("threshold-l").textContent = aplMode ? "Seuil de désert (APL)" : "Seuil de désert (praticiens)";
+  $("exports").style.display = p.exports ? "" : "none";
+  $("nav-admin").style.display = p.admin ? "" : "none";
+  if (!p.admin && $("view-admin").classList.contains("on")) show("dashboard");
+  labels(); void spec;
+}
+function labels() { $("radius-v").textContent = $("radius").value + " km"; $("threshold-v").textContent = fr(+$("threshold").value, 1);
+  $("horizon-v").textContent = $("horizon").value + " ans"; }
+let pending = false;
+function refresh() { syncControls(); if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; compute(); }); }
+
+$("licence").replaceChildren(...DEMO.map((l) => new Option(`${l.label} — plan ${PLANS[l.plan].label}`, l.id)));
+$("licence").onchange = (e) => { state.licence = DEMO.find((l) => l.id === e.target.value); state.region = ""; refresh(); };
+$("modes").onclick = (e) => { if (e.target.dataset.mode) { state.mode = e.target.dataset.mode; refresh(); } };
+$("region").onchange = (e) => { state.region = e.target.value; refresh(); };
+$("specialty").onchange = (e) => { state.specialty = e.target.value; refresh(); };
+for (const id of ["radius", "threshold", "horizon", "transport", "minutes"]) $(id).addEventListener("input", refresh);
+
+// ---------------------------------------------------------------- Exports (sur les données simulées)
+function toast(text) { const t = $("toast"); t.textContent = text; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 2600); }
+function download(name, type, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); URL.revokeObjectURL(a.href); }
+$("exports").onclick = (e) => { const kind = e.target.dataset.export; if (!kind) return; const stem = `deserts_${state.specialty}_${state.mode}`;
+  if (kind === "shp") return toast("Le Shapefile est produit par le serveur : non disponible dans la simulation.");
+  if (kind === "csv") download(stem + ".csv", "text/csv", "﻿nom;region;population;count;value;desert;lat;lon\n" +
+    result.map((r) => [r.c.name, r.c.region, r.c.pop, r.count ?? "", r.value, r.desert, r.c.lat.toFixed(5), r.c.lon.toFixed(5)].join(";")).join("\n"));
+  else download(stem + ".geojson", "application/geo+json", JSON.stringify({ type: "FeatureCollection", features: result.map((r) => ({ type: "Feature",
+    geometry: { type: "Point", coordinates: [+r.c.lon.toFixed(5), +r.c.lat.toFixed(5)] },
+    properties: { name: r.c.name, region: r.c.region, population: r.c.pop, count: r.count, value: r.value, desert: r.desert } })) }));
+  toast("Export des données simulées téléchargé."); };
+
+// ---------------------------------------------------------------- Administration (en mémoire)
+const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0")).join("");
+const secret = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+const licences = DEMO.map((l) => ({ prefix: "dm_" + hex(4), label: l.label, plan: l.plan, regions: l.regions, active: true, expires: null }));
+const audit = [];
+const today = () => new Date().toLocaleString("fr-FR");
+function issue(lic) { $("issued-t").textContent = `Clé de « ${lic.label} »`; $("issued-k").textContent = `${lic.prefix}_${secret()}`; $("issued").style.display = ""; }
+function renderAdmin() {
+  $("lic-rows").replaceChildren(...licences.map((l) => { const tr = document.createElement("tr"), cell = (content, cls) => { const td = document.createElement("td"); if (cls) td.className = cls; td.append(content); tr.append(td); return td; };
+    cell(Object.assign(document.createElement("b"), { textContent: l.label, style: "font-weight:500" }));
+    cell(PLANS[l.plan].label); cell(l.regions.includes("*") ? "Toutes" : l.regions.map((c) => REGIONS[c]).join(", "));
+    cell(l.prefix + "_…", "mono");
+    const badge = document.createElement("span"); badge.className = "badge " + (!l.active ? "b-no" : l.expires ? "b-warn" : "b-ok");
+    badge.textContent = !l.active ? "Révoquée" : l.expires ? "Expire sous 24 h" : "Active"; cell(badge);
+    const actions = cell("", ""); actions.style.cssText = "text-align:right;white-space:nowrap";
+    const rot = Object.assign(document.createElement("button"), { className: "btn small", textContent: "Nouvelle clé", disabled: !l.active });
+    const rev = Object.assign(document.createElement("button"), { className: "btn small danger", textContent: "Révoquer", disabled: !l.active });
+    rev.style.marginLeft = "6px"; actions.append(rot, rev);
+    rot.onclick = () => { if (!confirm(`Émettre une nouvelle clé pour « ${l.label} » ?\nL'ancienne restera valable 24 heures.`)) return;
+      const n = { ...l, prefix: "dm_" + hex(4), expires: null }; l.expires = true; licences.unshift(n);
+      audit.unshift([today(), "Rotation", l.prefix, "nouvelle clé " + n.prefix]); issue(n); renderAdmin(); };
+    rev.onclick = () => { if (l.plan === "admin" && licences.filter((x) => x.plan === "admin" && x.active).length === 1) return toast("Impossible de révoquer le dernier administrateur.");
+      if (!confirm(`Révoquer « ${l.label} » ?\nLa clé cessera de fonctionner immédiatement.`)) return;
+      l.active = false; audit.unshift([today(), "Révocation", l.prefix, ""]); renderAdmin(); };
+    return tr; }));
+  $("audit-rows").replaceChildren(...(audit.length ? audit : [["", "Aucune action enregistrée.", "", ""]]).map((row) => { const tr = document.createElement("tr");
+    row.forEach((v, i) => { const td = document.createElement("td"); td.textContent = v; if (i === 0 || i === 2) td.className = "mono"; tr.append(td); }); return tr; }));
+}
+$("f-plan").replaceChildren(...Object.entries(PLANS).map(([k, p]) => new Option(p.label, k, false, k === "ars")));
+$("f-regions").replaceChildren(...Object.entries(REGIONS).map(([code, label]) => { const l = document.createElement("label");
+  l.append(Object.assign(document.createElement("input"), { type: "checkbox", value: code }), " " + label); return l; }));
+$("new-btn").onclick = () => { $("new-form").style.display = ""; $("f-label").focus(); };
+$("new-cancel").onclick = () => { $("new-form").style.display = "none"; };
+$("issued-ok").onclick = () => { $("issued").style.display = "none"; };
+$("new-form").onsubmit = (e) => { e.preventDefault(); const regions = [...$("f-regions").querySelectorAll("input:checked")].map((i) => i.value);
+  if (!regions.length) return toast("Choisissez au moins une région.");
+  const l = { prefix: "dm_" + hex(4), label: $("f-label").value.trim(), plan: $("f-plan").value, regions, active: true, expires: null };
+  licences.unshift(l); audit.unshift([today(), "Création", l.prefix, `plan=${l.plan} régions=${regions.join(",")}`]);
+  e.target.reset(); e.target.style.display = "none"; issue(l); renderAdmin(); };
+
+// ---------------------------------------------------------------- Tarifs et navigation
+$("plans").replaceChildren(...PRICING.map(([slug, price, period, audience, features]) => { const d = document.createElement("div");
+  d.className = "card plan" + (slug === "ars" ? " hl" : "");
+  const h = Object.assign(document.createElement("h2"), { textContent: PLANS[slug].label });
+  const a = Object.assign(document.createElement("p"), { className: "hint", textContent: audience });
+  const p = Object.assign(document.createElement("div"), { className: "price", textContent: price });
+  const per = Object.assign(document.createElement("div"), { className: "hint", textContent: period });
+  const ul = document.createElement("ul"); ul.append(...features.map((f) => Object.assign(document.createElement("li"), { textContent: f })));
+  d.append(h, a, p, per, ul); return d; }));
+function show(name) { for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === "view-" + name);
+  for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.view === name);
+  if (name === "dashboard") { resize(); draw(); } if (name === "admin") renderAdmin(); }
+document.querySelector("nav").onclick = (e) => { if (e.target.dataset.view) show(e.target.dataset.view); };
+window.addEventListener("resize", () => { resize(); draw(); });
+
+resize(); syncControls(); compute();
+</script>
+</body>
+</html>
