@@ -15,7 +15,7 @@ from tqdm import tqdm
 
 from app.config import get_settings
 from app.database import engine, session_scope
-from etl.common import chunked, clear_cache, get_json
+from etl.common import chunked, clear_cache, get_json, record_import
 
 FIELDS = "nom,code,codeDepartement,codeRegion,population,centre"
 
@@ -82,6 +82,7 @@ async def main() -> None:
     async with httpx.AsyncClient(timeout=120) as client:
         total = await ingest(client)
     print(f"✓ {total} communes chargées")
+    await record_import("communes", total, details="API Géo")
     await clear_cache()
     await engine.dispose()
 

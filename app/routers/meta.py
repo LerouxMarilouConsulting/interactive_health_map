@@ -1,13 +1,13 @@
 """État du service, session du portail et description de la licence courante."""
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import SESSION_COOKIE, allowed_regions, find_license, get_license, plan_of
 from app.config import get_settings
 from app.database import get_session
-from app.models import License
+from app.models import DataSource, License
 from app.referentiel import REGIONS, SPECIALTIES
 
 router = APIRouter(prefix="/api")
@@ -45,6 +45,17 @@ def _describe(license_: License) -> dict:
 async def health(session: AsyncSession = Depends(get_session)):
     await session.execute(text("SELECT 1"))
     return {"status": "ok"}
+
+
+@router.get("/sources", tags=["service"])
+async def sources(_: License = Depends(get_license), session: AsyncSession = Depends(get_session)):
+    """Fraîcheur des données : dernier import réussi de chaque source."""
+    rows = await session.scalars(select(DataSource).order_by(DataSource.name))
+    return [
+        {"name": r.name, "imported_at": r.imported_at, "source_date": r.source_date,
+         "rows": r.rows, "details": r.details}
+        for r in rows
+    ]
 
 
 @router.get("/me", tags=["licence"])

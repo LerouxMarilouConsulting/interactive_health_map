@@ -1,0 +1,48 @@
+# Mise à jour mensuelle des données en production (communes et praticiens).
+# En cas d'échec, GitHub prévient par courriel : les données en place restent
+# servies, mais elles vieillissent.
+#
+# Utilise les mêmes réglages que le déploiement (voir DEPLOYMENT.md) ; ne fait
+# rien tant que la variable DEPLOY_HOST est vide.
+name: Mise à jour des données
+
+on:
+  schedule:
+    - cron: "17 2 3 * *" # le 3 de chaque mois, à 2 h 17 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: donnees
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  import:
+    name: Import sur le serveur
+    if: ${{ vars.DEPLOY_HOST != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      HOST: ${{ vars.DEPLOY_HOST }}
+      REMOTE_USER: ${{ vars.DEPLOY_USER || 'deploy' }}
+      REMOTE_PATH: ${{ vars.DEPLOY_PATH || '/opt/desert-medical' }}
+    steps:
+      - name: Préparer la connexion SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::error::Le secret DEPLOY_SSH_KEY et la variable DEPLOY_KNOWN_HOSTS sont requis (voir DEPLOYMENT.md)."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # ServerAlive* : l'import dure longtemps sans rien afficher par moments.
+          printf 'Host cible\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  ServerAliveInterval 30\n  ServerAliveCountMax 10\n' \
+            "$HOST" "$REMOTE_USER" > ~/.ssh/config
+      - name: Importer communes et praticiens
+        run: ssh cible "cd '$REMOTE_PATH' && scripts/refresh-data.sh"

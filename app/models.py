@@ -1,8 +1,8 @@
 """Modèles ORM. Toutes les géométries sont en WGS84 (SRID 4326)."""
-from datetime import datetime
+from datetime import date, datetime
 
 from geoalchemy2 import Geometry
-from sqlalchemy import Computed, DateTime, Float, ForeignKey, Integer, String, func
+from sqlalchemy import Computed, Date, DateTime, Float, ForeignKey, Integer, String, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -104,3 +104,15 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(20))
     target: Mapped[str | None] = mapped_column(String(11))
     details: Mapped[str | None] = mapped_column(String(500))
+
+
+class DataSource(Base):
+    """Dernier import réussi de chaque source : sert à afficher la fraîcheur des données."""
+    __tablename__ = "data_sources"
+
+    name: Mapped[str] = mapped_column(String(30), primary_key=True)
+    imported_at: Mapped[datetime] = mapped_column(TZDateTime, server_default=func.now())
+    # Date de publication par la source, quand elle est connue.
+    source_date: Mapped[date | None] = mapped_column(Date)
+    rows: Mapped[int] = mapped_column(Integer)
+    details: Mapped[str | None] = mapped_column(String(300))

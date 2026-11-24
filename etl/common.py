@@ -1,12 +1,15 @@
 """Utilitaires partagés par les scripts d'import."""
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable, Iterator
+from datetime import date
 from typing import TypeVar
 
 import httpx
+from sqlalchemy import text
 
 from app.cache import Cache
 from app.config import get_settings
+from app.database import session_scope
 
 T = TypeVar("T")
 
@@ -54,3 +57,14 @@ async def clear_cache() -> None:
     await cache.close()
     if deleted:
         print(f"  cache vidé ({deleted} entrées)")
+
+
+async def record_import(name: str, rows: int, source_date: date | None = None, details: str = "") -> None:
+    """Note qu'un import a réussi (affiché dans le portail et par /api/sources)."""
+    async with session_scope() as session:
+        await session.execute(text("""
+            INSERT INTO data_sources (name, imported_at, source_date, rows, details)
+            VALUES (:name, now(), CAST(:source_date AS date), CAST(:rows AS int), :details)
+            ON CONFLICT (name) DO UPDATE SET imported_at = now(), source_date = EXCLUDED.source_date,
+                                             rows = EXCLUDED.rows, details = EXCLUDED.details
+        """), {"name": name, "rows": rows, "source_date": source_date, "details": details[:300] or None})

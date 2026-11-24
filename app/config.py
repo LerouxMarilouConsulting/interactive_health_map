@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     # Sources de données publiques (surchargeables, utile si une URL change).
     geocoder_csv_url: str = "https://data.geopf.fr/geocodage/search/csv"
     geo_api_url: str = "https://geo.api.gouv.fr"
+    # Jeu de données de l'Annuaire Santé sur data.gouv.fr (fichiers non compressés).
+    rpps_dataset_url: str = (
+        "https://www.data.gouv.fr/api/1/datasets/annuaire-sante-extractions-des-donnees-en-libre-acces-"
+        "des-professionnels-intervenant-dans-le-systeme-de-sante-rpps/"
+    )
 
 
 @lru_cache

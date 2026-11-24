@@ -119,3 +119,11 @@ export interface AuditEntry {
   target: string | null;
   details: string | null;
 }
+
+export interface DataSource {
+  name: string;
+  imported_at: string;
+  source_date: string | null;
+  rows: number;
+  details: string | null;
+}

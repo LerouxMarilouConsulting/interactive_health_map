@@ -52,7 +52,7 @@ pip install -r requirements-dev.txt
 
 python -m etl.init_db --demo              # schéma + clés (affichées une seule fois)
 python -m etl.ingest_communes             # ≈ 35 000 communes
-python -m etl.ingest_rpps data/PS_LibreAcces_Personne_activite.txt
+python -m etl.ingest_rpps --download      # dernière publication de l'ANS, ≈ 800 Mo
 
 uvicorn app.main:app --reload             # API : http://localhost:8000/api/docs
 cd web && npm ci && npm run dev           # portail : http://localhost:3000
@@ -65,12 +65,17 @@ Connectez-vous au portail avec une des clés affichées par `init_db`.
 | Donnée | Source | Commande |
 |---|---|---|
 | Communes (contours, population) | [API Géo](https://geo.api.gouv.fr) | `python -m etl.ingest_communes` |
-| Praticiens | [Annuaire Santé, extraction publique](https://annuaire.sante.fr/web/site-pro/extractions-publiques) | `python -m etl.ingest_rpps <fichier>` |
+| Praticiens | [Annuaire Santé, extractions en libre accès](https://www.data.gouv.fr/datasets/annuaire-sante-extractions-des-donnees-en-libre-acces-des-professionnels-intervenant-dans-le-systeme-de-sante-rpps) | `python -m etl.ingest_rpps --download` |
 | APL médecins généralistes | [DREES](https://data.drees.solidarites-sante.gouv.fr/explore/dataset/530_l-accessibilite-potentielle-localisee-apl/) | `python -m etl.ingest_apl <fichier.xlsx> --year 2023` |
 | Isochrones | Valhalla (OpenStreetMap) ou OpenRouteService | `python -m etl.precompute_isochrones --region 76` |
 
 Les communes d'abord, les praticiens ensuite ; l'APL et les isochrones sont
 facultatifs. Chaque import peut être rejoué, et vide le cache des cartes.
+
+En production, communes et praticiens sont réimportés chaque mois, et le
+format des sources externes est contrôlé chaque semaine
+(`python -m etl.check_sources`) : voir [DEPLOYMENT.md](DEPLOYMENT.md), étape 8.
+La date des données est affichée dans le tableau de bord.
 
 - **RPPS** — seules les spécialités de `app/referentiel.py` sont chargées. Le
   bilan de fin d'import liste les savoir-faire de médecins non suivis, avec
@@ -100,6 +105,7 @@ curl -H "X-API-Key: dm_…" \
 |---|---|
 | `GET /api/health` | État du service (publique) |
 | `GET /api/me` | Périmètre, plan et fonctionnalités de la licence |
+| `GET /api/sources` | Date du dernier import de chaque source de données |
 | `POST` · `DELETE /api/session` | Ouverture et fermeture de session du portail |
 | `GET /api/deserts` | La carte : `specialty`, `mode`, `radius_km`, `transport`, `minutes`, `years_ahead`, `threshold`, `region`, `departement` |
 | `GET /api/practitioners` | Praticiens dans une emprise (2 000 au plus) |
