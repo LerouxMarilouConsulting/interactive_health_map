@@ -25,6 +25,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Link href="/dashboard" className="text-stone-600 hover:text-stone-900">
                 Tableau de bord
               </Link>
+              <Link href="/explorer" className="text-stone-600 hover:text-stone-900">
+                Explorer
+              </Link>
               <Link href="/login" className="btn-ghost">
                 Connexion
               </Link>

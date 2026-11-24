@@ -90,14 +90,15 @@ def read_scores(path: Path, sheet: str | None, column: str | None) -> tuple[dict
 
 
 async def store(scores: dict[str, float], year: int) -> int:
-    """Remplace les scores de la spécialité. Renvoie le nombre de communes retenues."""
+    """Remplace les scores de ce millésime (les autres sont conservés). Renvoie le nombre de communes retenues."""
     async with session_scope() as session:
         known = set((await session.scalars(text("SELECT insee FROM communes"))).all())
         rows = [
             {"insee": insee, "specialty": SPECIALTY, "apl": apl, "year": year}
             for insee, apl in scores.items() if insee in known
         ]
-        await session.execute(text("DELETE FROM access_scores WHERE specialty = :s"), {"s": SPECIALTY})
+        await session.execute(text("DELETE FROM access_scores WHERE specialty = :s AND year = :y"),
+                              {"s": SPECIALTY, "y": year})
         for batch in chunked(rows, 5000):
             await session.execute(text(
                 "INSERT INTO access_scores (insee, specialty, apl, year) "

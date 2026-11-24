@@ -34,6 +34,7 @@ from app.config import get_settings
 from app.database import engine, session_scope
 from app.referentiel import RPPS_CODE_TO_SPECIALTY
 from etl.common import chunked, clear_cache, get_json, record_import, with_retries
+from etl.snapshot import snapshot
 
 BATCH_SIZE = 5000
 # En dessous de ce score, le résultat du géocodeur est trop incertain.
@@ -309,13 +310,16 @@ def report(result: dict) -> None:
             print(f"  {n:>8}  {code}  {label}")
 
 
-async def main(path: Path | None, keep_stale: bool) -> None:
-    """Importe `path`, ou la dernière publication de l'ANS si `path` est None."""
+async def main(path: Path | None, keep_stale: bool, keep: Path | None = None) -> None:
+    """Importe `path`, ou la dernière publication de l'ANS si `path` est None.
+
+    `keep` : où conserver le fichier téléchargé (pour l'archiver), au lieu de le jeter.
+    """
     async with httpx.AsyncClient(timeout=300) as client:
         with tempfile.TemporaryDirectory() as tmp:
             if path is None:
                 resource = await find_resource(client)
-                path = Path(tmp) / "rpps.txt"
+                path = keep or Path(tmp) / "rpps.txt"
                 print(f"Téléchargement de « {resource['title']} » (publié le {resource['date'] or '?'})…")
                 size = await download(client, resource["url"], path)
                 print(f"  {size / 1e6:.0f} Mo")
@@ -332,6 +336,10 @@ async def main(path: Path | None, keep_stale: bool) -> None:
         await engine.dispose()
         sys.exit(1)
     await record_import("rpps", result["stats"]["chargés"], source_date, origin)
+    # Photo mensuelle : c'est elle qui permet de suivre l'évolution des territoires.
+    month = source_date or date.today()
+    rows = await snapshot(month)
+    print(f"✓ Photo des indicateurs de {month:%m/%Y} enregistrée ({rows} lignes)")
     await engine.dispose()
 
 
@@ -340,11 +348,15 @@ if __name__ == "__main__":
     parser.add_argument("path", type=Path, nargs="?", help="fichier déjà téléchargé")
     parser.add_argument("--download", action="store_true",
                         help="télécharger la dernière publication depuis data.gouv.fr")
+    parser.add_argument("--keep", type=Path, metavar="FICHIER",
+                        help="avec --download : conserver le fichier téléchargé à cet emplacement")
     parser.add_argument("--keep-stale", action="store_true",
                         help="ne pas retirer les praticiens absents du fichier")
     args = parser.parse_args()
     if bool(args.path) == args.download:
         parser.error("indiquer soit un fichier, soit --download")
+    if args.keep and not args.download:
+        parser.error("--keep ne s'utilise qu'avec --download")
     if args.path and not args.path.is_file():
         sys.exit(f"Fichier introuvable : {args.path}")
-    asyncio.run(main(args.path, args.keep_stale))
+    asyncio.run(main(args.path, args.keep_stale, args.keep))

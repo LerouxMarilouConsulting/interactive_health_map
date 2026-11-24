@@ -244,6 +244,16 @@ def test_ingest_apl(run, tmp_path):
     assert [tuple(r) for r in rows] == [("09001", 1.8, 2023), ("31001", 3.42, 2023)]
 
 
+def test_apl_vintages_are_kept_side_by_side(run):
+    async def scenario():
+        await data.seed()                                   # scores 2023
+        await ingest_apl.store({"31001": 2.9}, 2022)
+        await ingest_apl.store({"31001": 2.8}, 2022)        # même millésime : remplacé
+        return await query("SELECT year, count(*) FROM access_scores GROUP BY year ORDER BY year")
+
+    assert [tuple(r) for r in run(scenario)] == [(2022, 1), (2023, 2)]
+
+
 def test_apl_column_can_be_forced(tmp_path):
     write_apl(tmp_path / "apl.xlsx")
     scores, _ = ingest_apl.read_scores(
@@ -436,3 +446,21 @@ def test_check_sources_detects_a_wrong_geocoding(run):
             return await exit_message(lambda: check_sources.check_geocoder(c))
 
     assert "mal localisée" in run(scenario)
+
+
+def test_schema_upgrade_adds_year_to_apl_key(run):
+    """Une base créée avant l'historique de l'APL est mise à niveau par init_schema."""
+    from app.database import engine, init_schema
+
+    async def scenario():
+        async with engine.begin() as conn:
+            await conn.execute(text("ALTER TABLE access_scores DROP CONSTRAINT access_scores_pkey"))
+            await conn.execute(text("ALTER TABLE access_scores ADD PRIMARY KEY (insee, specialty)"))
+        await init_schema()
+        await init_schema()  # rejouable sans erreur
+        async with engine.connect() as conn:
+            return (await conn.execute(text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conrelid = 'access_scores'::regclass AND contype = 'p'"))).scalar_one()
+
+    assert run(scenario) == "PRIMARY KEY (insee, specialty, year)"

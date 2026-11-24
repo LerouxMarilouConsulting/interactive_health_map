@@ -32,6 +32,7 @@ def _describe(license_: License) -> dict:
             "modes": list(plan.modes),
             "projection": plan.projection,
             "exports": plan.exports,
+            "history": plan.history,
         },
         "specialties": [
             {"slug": s.slug, "label": s.label, "has_apl": s.has_apl}

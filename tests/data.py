@@ -47,7 +47,7 @@ LICENSES = {
     "revoked": dict(plan="ars", allowed_regions=["76"], active=False),
 }
 
-TABLES = "data_sources, audit_log, licenses, commune_isochrones, access_scores, practitioners, communes"
+TABLES = "isochrone_history, indicator_history, data_sources, audit_log, licenses, commune_isochrones, access_scores, practitioners, communes"
 
 
 def _square(lat: float, lon: float, half: float) -> str:

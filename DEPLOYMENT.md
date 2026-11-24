@@ -205,6 +205,29 @@ Les deux tâches se lancent aussi à la main depuis l'onglet Actions.
 Le tableau de bord affiche la date des données sur les praticiens ;
 `GET /api/sources` donne celle de chaque source.
 
+Chaque import mensuel fait aussi deux choses, pour pouvoir suivre l'évolution
+des territoires :
+
+- il enregistre une **photo des indicateurs** dans la base (table
+  `indicator_history`) : par commune et par spécialité, les praticiens
+  installés et ceux à moins de 5, 10 et 20 km. `GET /api/history` en tire
+  l'évolution mois par mois. Compter de l'ordre de 40 Mo par mois, d'après un
+  essai sur un jeu de taille nationale. Si des isochrones sont précalculées,
+  la photo compte aussi les praticiens atteignables pour chacune (table
+  `isochrone_history`) : une isochrone calculée plus tard n'a d'historique
+  qu'à partir de son premier mois ;
+- il **archive le fichier source**, compressé, dans le bucket des sauvegardes
+  (étape 11), sous `rpps/`. Sans cette configuration, le fichier n'est pas
+  conservé et l'import se poursuit normalement.
+
+L'APL suit un autre rythme : chaque millésime importé par `etl.ingest_apl`
+est conservé à côté des précédents, la carte utilisant le plus récent. Une
+base créée par une version antérieure est mise à niveau au démarrage.
+
+L'historique commence au premier import : il ne se reconstitue pas après coup
+depuis la base. Pour rattraper un mois, réimportez son fichier archivé puis
+lancez `python -m etl.snapshot --month AAAA-MM`.
+
 L'APL et les isochrones ne sont pas automatisés : la mise en page des
 classeurs DREES change d'un millésime à l'autre, et le réseau routier évolue
 lentement. Un import manuel par an suffit.
@@ -256,7 +279,9 @@ import ne peut reconstituer. Le script sauvegarde toute la base.
 
 1. Console Scaleway → Object Storage → créez un bucket privé (par exemple
    `desertmed-sauvegardes-VOTRE_NOM`, région `fr-par`). Ajoutez-lui une règle
-   de cycle de vie supprimant les objets après 30 jours.
+   de cycle de vie supprimant après 30 jours les objets du **préfixe
+   `postgres/`** uniquement : le même bucket reçoit aussi, sous `rpps/`, les
+   fichiers sources archivés chaque mois, qui doivent être conservés.
 2. IAM → créez une application, donnez-lui une politique limitée à Object
    Storage, puis générez sa clé d'API (identifiant et secret).
 3. Sur le serveur :
