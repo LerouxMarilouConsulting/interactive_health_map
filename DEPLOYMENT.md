@@ -158,16 +158,15 @@ Les imports longs survivent à une coupure SSH s'ils sont lancés dans `tmux`
 docker compose exec api python -m etl.ingest_communes
 ```
 
-**Praticiens** — téléchargez sur votre poste l'extraction publique de
-l'[Annuaire Santé](https://annuaire.sante.fr/web/site-pro/extractions-publiques)
-(`PS_LibreAcces_Personne_activite…`), décompressez-la, puis :
+**Praticiens** — le script télécharge lui-même la dernière publication de
+l'Annuaire Santé sur data.gouv.fr (environ 800 Mo) :
 
 ```bash
-# depuis votre poste
-scp PS_LibreAcces_Personne_activite_*.txt deploy@IP_DE_L_INSTANCE:/opt/desert-medical/data/rpps.txt
-# sur le serveur
-docker compose exec api python -m etl.ingest_rpps /data/rpps.txt
+docker compose exec api python -m etl.ingest_rpps --download
 ```
+
+Pour importer un fichier précis, déposez-le dans `data/` et indiquez son
+chemin : `python -m etl.ingest_rpps /data/rpps.txt`.
 
 La durée dépend du géocodage ; prévoyez plusieurs dizaines de minutes. Lisez
 le bilan final : il indique combien de praticiens ont été géocodés à
@@ -184,6 +183,28 @@ docker compose exec api python -m etl.ingest_apl /data/apl.xlsx --year 2023
 ```
 
 Vérifiez la ligne « Lu : … » : elle nomme l'onglet et les colonnes retenus.
+
+### Mise à jour automatique
+
+Une fois le serveur branché à GitHub (étape 12), deux tâches planifiées
+tournent sans intervention :
+
+| Tâche | Quand | Ce qu'elle fait |
+|---|---|---|
+| Mise à jour des données | le 3 de chaque mois, la nuit | réimporte les communes puis les praticiens (`scripts/refresh-data.sh`) |
+| Sources de données | chaque lundi | vérifie que le fichier RPPS, l'API Géo et le géocodeur ont toujours le format attendu |
+
+Le site reste en service pendant l'import. Si une tâche échoue, GitHub envoie
+un courriel au propriétaire du dépôt, et les données en place sont
+conservées : en particulier, un fichier RPPS anormalement petit n'écrase rien.
+Les deux tâches se lancent aussi à la main depuis l'onglet Actions.
+
+Le tableau de bord affiche la date des données sur les praticiens ;
+`GET /api/sources` donne celle de chaque source.
+
+L'APL et les isochrones ne sont pas automatisés : la mise en page des
+classeurs DREES change d'un millésime à l'autre, et le réseau routier évolue
+lentement. Un import manuel par an suffit.
 
 ## 9. Isochrones (facultatif)
 
