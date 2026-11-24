@@ -49,7 +49,7 @@ export interface Me {
   is_admin: boolean;
   expires_at: string | null;
   regions: Region[];
-  features: { modes: Mode[]; projection: boolean; exports: boolean };
+  features: { modes: Mode[]; projection: boolean; exports: boolean; history: boolean };
   specialties: Specialty[];
 }
 
@@ -126,4 +126,43 @@ export interface DataSource {
   source_date: string | null;
   rows: number;
   details: string | null;
+}
+
+export type Level = "commune" | "departement" | "region";
+
+export interface ExploreRow {
+  code: string;
+  name: string;
+  population: number;
+  practitioners: number;
+  density: number | null;
+  // Niveau commune
+  departement?: string;
+  region?: string;
+  value?: number | null;
+  desert?: boolean | null;
+  // Niveaux département et région
+  communes?: number;
+  desert_communes?: number;
+  desert_population?: number;
+  desert_population_pct?: number | null;
+}
+
+export interface Explore {
+  level: Level;
+  threshold: number;
+  rows: ExploreRow[];
+}
+
+export interface HistoryPoint {
+  period: string;
+  communes: number;
+  desert_communes: number;
+  desert_population: number;
+  coverage_pct: number | null;
+  practitioners: number | null;
+}
+
+export interface History {
+  points: HistoryPoint[];
 }

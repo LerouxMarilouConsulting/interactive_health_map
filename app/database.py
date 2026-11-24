@@ -52,6 +52,23 @@ def specialty_index_ddl() -> list[str]:
     ]
 
 
+# Mises à niveau des bases créées par une version antérieure : `create_all` ne
+# modifie pas une table existante. Chaque instruction doit pouvoir être rejouée.
+_MIGRATIONS = (
+    # L'APL est conservé par millésime : l'année entre dans la clé primaire.
+    """
+    DO $$
+    BEGIN
+        IF (SELECT count(*) FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+            WHERE i.indrelid = 'access_scores'::regclass AND i.indisprimary) = 2 THEN
+            ALTER TABLE access_scores DROP CONSTRAINT access_scores_pkey;
+            ALTER TABLE access_scores ADD PRIMARY KEY (insee, specialty, year);
+        END IF;
+    END $$
+    """,
+)
+
+
 async def init_schema() -> None:
     """Crée extensions, tables et index. Idempotent."""
     from app import models  # noqa: F401  (enregistre les tables)
@@ -59,5 +76,7 @@ async def init_schema() -> None:
     async with engine.begin() as conn:
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS postgis"))
         await conn.run_sync(Base.metadata.create_all)
+        for ddl in _MIGRATIONS:
+            await conn.execute(text(ddl))
         for ddl in specialty_index_ddl():
             await conn.execute(text(ddl))

@@ -100,6 +100,14 @@
   .plan ul { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 6px; color: var(--stone-700); }
   .plan li::before { content: "✓ "; color: var(--brand-700); }
 
+  .xgrid { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 20px; }
+  .xgrid > div { flex: 1; min-width: 200px; }
+  .xbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 20px 0 10px; }
+  th button { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
+  th button:hover { color: var(--stone-900); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .trend svg { display: block; width: 100%; height: auto; }
+
   .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--stone-900); color: #fff;
            padding: 9px 16px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.on { opacity: 1; }
@@ -123,6 +131,7 @@
   <span class="logo">Déserts médicaux</span>
   <nav>
     <button data-view="dashboard" class="on">Tableau de bord</button>
+    <button data-view="explorer">Explorer</button>
     <button data-view="admin" id="nav-admin">Administration</button>
     <button data-view="pricing">Tarifs</button>
   </nav>
@@ -208,6 +217,36 @@
   </div>
 </div></section>
 
+<!-- ============ Explorer ============ -->
+<section class="view" id="view-explorer"><div class="wrap">
+  <div class="head">
+    <div><p id="x-who"></p><h1>Explorer les indicateurs</h1></div>
+    <div class="actions"><button class="btn small" id="x-export">Exporter le tableau (CSV)</button></div>
+  </div>
+  <div class="card xgrid">
+    <div><span class="label">Niveau</span>
+      <div class="seg" id="x-levels" style="grid-template-columns:1fr 1fr"><button data-level="commune" class="on">Communes</button><button data-level="region">Régions</button></div></div>
+    <div><label class="label" for="x-specialty">Spécialité</label><select id="x-specialty" class="input"></select></div>
+    <div id="x-mode-box"><label class="label" for="x-mode">Indicateur</label>
+      <select id="x-mode" class="input"><option value="radius">Distance à vol d'oiseau</option><option value="isochrone">Temps de trajet (20 min en voiture)</option><option value="apl">APL (DREES)</option></select></div>
+    <div id="x-region-box"><label class="label" for="x-region">Région</label><select id="x-region" class="input"></select></div>
+    <div id="x-radius-box"><label class="label" for="x-radius">Rayon à vol d'oiseau</label>
+      <select id="x-radius" class="input"><option value="5">5 km</option><option value="10" selected>10 km</option><option value="20">20 km</option></select></div>
+    <div id="x-threshold-box"><label class="label" for="x-threshold">Seuil de désert</label>
+      <select id="x-threshold" class="input"><option value="1">moins de 1 praticien</option><option value="2" selected>moins de 2 praticiens</option><option value="3">moins de 3 praticiens</option><option value="5">moins de 5 praticiens</option></select></div>
+  </div>
+  <div class="card">
+    <h2 style="font-size:17px">Évolution des communes en désert</h2>
+    <p class="hint" id="x-trend-text" style="font-size:13px;color:var(--stone-600)"></p>
+    <div class="trend" id="x-trend"></div>
+  </div>
+  <div class="xbar">
+    <input type="search" id="x-search" class="input" style="max-width:300px" placeholder="Rechercher un nom…" aria-label="Rechercher dans le tableau">
+    <span class="hint" id="x-count" style="margin:0"></span>
+  </div>
+  <div class="card tablebox"><table><thead><tr id="x-head"></tr></thead><tbody id="x-rows"></tbody></table></div>
+</div></section>
+
 <!-- ============ Administration ============ -->
 <section class="view" id="view-admin"><div class="wrap">
   <div class="head">
@@ -266,16 +305,16 @@ const SPECIALTIES = [
   ["cardiologie", "Cardiologie", 53, 11, 0.07, 0.1, false], ["rhumatologie", "Rhumatologie", 54, 11, 0.025, 0.08, false],
   ["orl", "ORL", 54, 11, 0.03, 0.08, false], ["radiologie", "Radiologie", 52, 11, 0.08, 0.1, false],
 ].map(([slug, label, median, sd, ratio, rural, apl]) => ({ slug, label, median, sd, ratio, rural, apl }));
-const FULL = { modes: ["radius", "isochrone", "apl"], all: true, projection: true, exports: true };
+const FULL = { modes: ["radius", "isochrone", "apl"], all: true, projection: true, exports: true, history: true };
 const PLANS = {
-  free: { label: "Gratuit", modes: ["radius"], all: false, projection: false, exports: false },
-  pro: { label: "Pro régional", modes: ["radius"], all: true, projection: true, exports: true },
+  free: { label: "Gratuit", modes: ["radius"], all: false, projection: false, exports: false, history: false },
+  pro: { label: "Pro régional", modes: ["radius"], all: true, projection: true, exports: true, history: true },
   ars: { label: "ARS régionale", ...FULL }, multi: { label: "Multi-régions", ...FULL },
   national: { label: "National", ...FULL }, admin: { label: "Administrateur", ...FULL, admin: true },
 };
 const PRICING = [
-  ["free", "0 €", "sans limite de durée", "Pour découvrir l'outil sur un territoire.", ["1 région", "Médecine générale", "Carte par rayon", "Sans export ni projection"]],
-  ["pro", "290 €", "par mois", "Collectivités, mutuelles régionales, bureaux d'études.", ["1 région", "Les 10 spécialités", "Carte par rayon", "Projection à 15 ans", "Exports CSV, GeoJSON, Shapefile"]],
+  ["free", "0 €", "sans limite de durée", "Pour découvrir l'outil sur un territoire.", ["1 région", "Médecine générale", "Carte par rayon", "Tableau d'exploration", "Sans export, projection ni suivi mensuel"]],
+  ["pro", "290 €", "par mois", "Collectivités, mutuelles régionales, bureaux d'études.", ["1 région", "Les 10 spécialités", "Carte par rayon", "Tableau d'exploration", "Suivi mensuel de l'évolution", "Projection à 15 ans", "Exports CSV, GeoJSON, Shapefile"]],
   ["ars", "1 500 €", "par mois", "Agences régionales de santé, conseils départementaux.", ["1 région", "Tout le plan Pro", "Indicateur APL de la DREES", "Isochrones : temps de trajet réel"]],
   ["multi", "4 900 €", "par mois", "Acteurs présents sur plusieurs régions.", ["Plusieurs régions au choix", "Tout le plan ARS"]],
   ["national", "19 900 €", "par mois", "État, fédérations, recherche.", ["Toutes les régions", "Tout le plan ARS"]],
@@ -342,11 +381,18 @@ function forNear(grid, c, km, fn) { const dLat = km / 111.2, cos = Math.cos(c.la
       const cell = grid.get(ix * 100 + iy); if (!cell) continue;
       for (const p of cell) { const dx = (p.lon - c.lon) * 111.2 * cos, dy = (p.lat - c.lat) * 111.2, d = Math.hypot(dx, dy); if (d <= km) fn(p, d); } } }
 
-const PRACTITIONERS = {}, GRIDS = {};
+const PRACTITIONERS = {}, GRIDS = {}, PAST = {}, PAST_GRIDS = {};
 function practitioners(slug) { if (PRACTITIONERS[slug]) return PRACTITIONERS[slug];
   const spec = SPECIALTIES.find((s) => s.slug === slug), r = rng(slug.length * 7919 + slug.charCodeAt(0)), list = [];
   for (const c of COMMUNES) { const n = Math.floor(c.pop / 1000 * spec.ratio * (c.rural ? spec.rural : 1) + r());
     for (let i = 0; i < n; i++) list.push({ lon: c.lon + (r() - 0.5) * 0.03, lat: c.lat + (r() - 0.5) * 0.02, ci: c.id }); }
+  // Historique simulé sur douze mois. `a` : arrivé il y a `a` mois ; `l` : parti il y a `l` mois (0 = en exercice).
+  // Les départs (7 %) dépassent les arrivées (3,5 %) : l'offre s'érode, comme dans la démographie médicale réelle.
+  for (const p of list) { p.a = r() < 0.035 ? 1 + Math.floor(r() * 11) : 99; p.l = 0; }
+  const gone = [];
+  for (let i = 0, n = Math.round(list.length * 0.07); i < n; i++) { const src = list[Math.floor(r() * list.length)];
+    gone.push({ lon: src.lon + (r() - 0.5) * 0.01, lat: src.lat + (r() - 0.5) * 0.01, ci: src.ci, a: 99, l: 1 + Math.floor(r() * 11) }); }
+  PAST[slug] = list.concat(gone); PAST_GRIDS[slug] = buildGrid(PAST[slug]);
   GRIDS[slug] = buildGrid(list); return (PRACTITIONERS[slug] = list); }
 const COMMUNE_GRID = buildGrid(COMMUNES);
 let APL = null; // indicateur simulé : consultations accessibles par an et par habitant
@@ -460,6 +506,11 @@ function syncControls() {
   if (t.dataset.mode !== state.mode) { t.dataset.mode = state.mode; t.min = aplMode ? 0.5 : 1; t.max = aplMode ? 5 : 10; t.step = aplMode ? 0.1 : 1; t.value = aplMode ? 2.5 : 2; }
   $("threshold-l").textContent = aplMode ? "Seuil de désert (APL)" : "Seuil de désert (praticiens)";
   $("exports").style.display = p.exports ? "" : "none";
+  $("x-export").style.display = p.exports ? "" : "none";
+  $("x-who").textContent = $("who").textContent;
+  $("x-specialty").replaceChildren(...[...$("specialty").options].map((o) => new Option(o.text, o.value, false, o.selected)));
+  $("x-region").replaceChildren(...[...$("region").options].map((o) => new Option(o.text, o.value, false, o.selected)));
+  $("x-region-box").style.display = regs.length > 1 ? "" : "none";
   $("nav-admin").style.display = p.admin ? "" : "none";
   if (!p.admin && $("view-admin").classList.contains("on")) show("dashboard");
   labels(); void spec;
@@ -467,7 +518,8 @@ function syncControls() {
 function labels() { $("radius-v").textContent = $("radius").value + " km"; $("threshold-v").textContent = fr(+$("threshold").value, 1);
   $("horizon-v").textContent = $("horizon").value + " ans"; }
 let pending = false;
-function refresh() { syncControls(); if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; compute(); }); }
+function refresh() { syncControls(); if (pending) return; pending = true;
+  requestAnimationFrame(() => { pending = false; compute(); if ($("view-explorer").classList.contains("on")) explore(); }); }
 
 $("licence").replaceChildren(...DEMO.map((l) => new Option(`${l.label} — plan ${PLANS[l.plan].label}`, l.id)));
 $("licence").onchange = (e) => { state.licence = DEMO.find((l) => l.id === e.target.value); state.region = ""; refresh(); };
@@ -487,6 +539,97 @@ $("exports").onclick = (e) => { const kind = e.target.dataset.export; if (!kind)
     geometry: { type: "Point", coordinates: [+r.c.lon.toFixed(5), +r.c.lat.toFixed(5)] },
     properties: { name: r.c.name, region: r.c.region, population: r.c.pop, count: r.count, value: r.value, desert: r.desert } })) }));
   toast("Export des données simulées téléchargé."); };
+
+// ---------------------------------------------------------------- Explorer : tableau et évolution
+const xs = { level: "commune", sort: "name", asc: true };
+const SVG = (tag, attrs, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text != null) e.textContent = text; return e; };
+const monthLabel = (ago) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - ago);
+  return d.toLocaleDateString("fr-FR", { month: "short", year: "numeric" }); };
+
+function explore() {
+  const spec = state.specialty, R = +$("x-radius").value, modes = $("x-mode");
+  // Indicateurs offerts par le plan ; l'APL n'existe que pour certaines spécialités.
+  for (const o of modes.options) o.disabled = !plan().modes.includes(o.value) || (o.value === "apl" && !SPECIALTIES.find((s) => s.slug === spec).apl);
+  if (modes.selectedOptions[0].disabled) modes.value = "radius";
+  const mode = modes.value, isApl = mode === "apl", T = isApl ? 2.5 : +$("x-threshold").value;
+  $("x-mode-box").style.display = plan().modes.length > 1 ? "" : "none";
+  $("x-radius-box").style.display = mode === "radius" ? "" : "none"; $("x-threshold-box").style.display = isApl ? "none" : "";
+  const reach = (c) => mode === "radius" ? R : 20 * SPEED.driving * c.terrain;
+  const valueLabel = isApl ? "APL" : mode === "radius" ? `À moins de ${R} km` : "À moins de 20 min";
+  const regions = state.region ? [state.region] : allowed();
+  const scope = COMMUNES.filter((c) => regions.includes(c.region)), ids = new Set(scope.map((c) => c.id));
+  practitioners(spec);
+  const local = new Map(); for (const p of PRACTITIONERS[spec]) local.set(p.ci, (local.get(p.ci) || 0) + 1);
+
+  // --- Évolution sur douze mois (réservée aux plans avec suivi mensuel)
+  const box = $("x-trend"), text = $("x-trend-text"); box.replaceChildren();
+  if (!plan().history) text.textContent = `Le suivi mensuel n'est pas inclus dans le plan ${plan().label}.`;
+  else {
+    const points = [];
+    // APL : un point par millésime de la DREES (ici trois millésimes simulés, l'offre baissant de 4 % par an).
+    if (isApl) { const year = new Date().getFullYear() - 3, values = apl();
+      for (let k = 2; k >= 0; k--) points.push({ label: String(year - k), deserts: scope.filter((c) => values[c.id] * (1 + 0.04 * k) < T).length }); }
+    // Rayon et temps de trajet : un point par mois, à chaque import des praticiens.
+    else for (let k = 11; k >= 0; k--) { let deserts = 0;
+      for (const c of scope) { let n = 0; forNear(PAST_GRIDS[spec], c, reach(c), (p) => { if (p.a >= k && k >= p.l) n++; }); if (n < T) deserts++; }
+      points.push({ label: monthLabel(k), deserts, prac: PAST[spec].filter((p) => ids.has(p.ci) && p.a >= k && k >= p.l).length }); }
+    const N = points.length - 1, first = points[0], last = points[N], delta = last.deserts - first.deserts;
+    text.replaceChildren(`${fr(last.deserts)} commune${last.deserts > 1 ? "s" : ""} en ${last.label}, soit `,
+      Object.assign(document.createElement("b"), { textContent: (delta > 0 ? "+" : "") + fr(delta), className: delta > 0 ? "bad" : delta < 0 ? "good" : "" }),
+      ` depuis ${first.label}.` + (isApl ? " L'APL est suivie par millésime publié par la DREES." : ` Praticiens installés : ${fr(first.prac)} → ${fr(last.prac)}.`));
+    const W = 1100, H = 200, L = 52, Rt = 16, Tp = 14, B = 28, vals = points.map((p) => p.deserts);
+    const pad = Math.max(1, Math.round((Math.max(...vals) - Math.min(...vals)) * 0.15)), lo = Math.max(0, Math.min(...vals) - pad), hi = Math.max(...vals) + pad;
+    const X = (i) => L + i * (W - L - Rt) / N, Y = (v) => Tp + (hi - v) * (H - Tp - B) / (hi - lo);
+    const svg = SVG("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Communes en désert : ${first.deserts} en ${first.label}, ${last.deserts} en ${last.label}` });
+    for (const v of [lo, hi]) { svg.append(SVG("line", { x1: L, x2: W - Rt, y1: Y(v), y2: Y(v), stroke: "#e7e5e4" }),
+      SVG("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end", "font-size": 12, fill: "#78716c" }, fr(v))); }
+    svg.append(SVG("path", { d: vals.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" "), fill: "none", stroke: "#a32d2d", "stroke-width": 2, "stroke-linejoin": "round" }));
+    points.forEach((p, i) => { const dot = SVG("circle", { cx: X(i), cy: Y(p.deserts), r: 4, fill: "#a32d2d" });
+      dot.append(SVG("title", {}, `${p.label} : ${fr(p.deserts)} communes en désert`)); svg.append(dot); });
+    svg.append(SVG("text", { x: X(0), y: H - 6, "font-size": 12, fill: "#78716c" }, first.label),
+      SVG("text", { x: X(N), y: H - 6, "text-anchor": "end", "font-size": 12, fill: "#78716c" }, last.label));
+    box.append(svg);
+  }
+
+  // --- Tableau
+  const aplValues = isApl ? apl() : null;
+  let rows = scope.map((c) => { let value = 0; if (isApl) value = aplValues[c.id]; else forNear(GRIDS[spec], c, reach(c), () => value++); const n = local.get(c.id) || 0;
+    return { name: c.name, region: c.region, pop: c.pop, prac: n, density: c.pop ? 100000 * n / c.pop : 0, value, desert: value < T }; });
+  let columns;
+  if (xs.level === "commune") columns = [["name", "Commune"], ["region", "Région", (r) => REGIONS[r.region]], ["pop", "Population", (r) => fr(r.pop), 1],
+    ["prac", "Praticiens installés", (r) => fr(r.prac), 1], ["density", "Pour 100 000 hab.", (r) => fr(r.density, 1), 1],
+    ["value", valueLabel, (r) => fr(r.value, isApl ? 2 : 0), 1], ["desert", "Statut", (r) => r.desert ? "Désert" : "Couvert"]];
+  else {
+    const groups = new Map();
+    for (const r of rows) { const g = groups.get(r.region) || groups.set(r.region, { name: REGIONS[r.region], communes: 0, deserts: 0, pop: 0, dpop: 0, prac: 0 }).get(r.region);
+      g.communes++; g.pop += r.pop; g.prac += r.prac; if (r.desert) { g.deserts++; g.dpop += r.pop; } }
+    rows = [...groups.values()].map((g) => ({ ...g, share: g.pop ? 100 * g.dpop / g.pop : 0, density: g.pop ? 100000 * g.prac / g.pop : 0 }));
+    columns = [["name", "Région"], ["communes", "Communes", (r) => fr(r.communes), 1], ["deserts", "En désert", (r) => fr(r.deserts), 1],
+      ["share", "Habitants en désert", (r) => fr(r.share, 1) + " %", 1], ["pop", "Population", (r) => fr(r.pop), 1],
+      ["prac", "Praticiens installés", (r) => fr(r.prac), 1], ["density", "Pour 100 000 hab.", (r) => fr(r.density, 1), 1]];
+  }
+  if (!columns.some((c) => c[0] === xs.sort)) { xs.sort = "name"; xs.asc = true; }
+  const needle = $("x-search").value.trim().toLowerCase();
+  if (needle) rows = rows.filter((r) => r.name.toLowerCase().includes(needle));
+  rows.sort((a, b) => (xs.asc ? 1 : -1) * (typeof a[xs.sort] === "string" ? a[xs.sort].localeCompare(b[xs.sort], "fr") : a[xs.sort] - b[xs.sort]));
+
+  $("x-head").replaceChildren(...columns.map(([key, label, , num]) => { const th = document.createElement("th"); if (num) th.className = "num";
+    const b = Object.assign(document.createElement("button"), { textContent: label + (xs.sort === key ? (xs.asc ? " ▲" : " ▼") : "") });
+    b.onclick = () => { if (xs.sort === key) xs.asc = !xs.asc; else { xs.sort = key; xs.asc = key === "name"; } explore(); };
+    th.append(b); return th; }));
+  $("x-rows").replaceChildren(...rows.slice(0, 100).map((r) => { const tr = document.createElement("tr");
+    for (const [key, , format, num] of columns) { const td = document.createElement("td"); td.textContent = format ? format(r) : r[key];
+      if (num) td.className = "num"; if (key === "desert") td.className = r.desert ? "bad" : "good"; tr.append(td); } return tr; }));
+  $("x-count").textContent = `${fr(rows.length)} ligne${rows.length > 1 ? "s" : ""}` + (rows.length > 100 ? " · les 100 premières sont affichées" : "");
+  explore.csv = () => "\ufeff" + [columns.map((c) => c[1]).join(";"), ...rows.map((r) => columns.map(([key, , format]) => format ? format(r) : r[key]).join(";"))].join("\n");
+}
+$("x-levels").onclick = (e) => { const level = e.target.dataset.level; if (!level) return; xs.level = level;
+  for (const b of $("x-levels").children) b.className = b.dataset.level === level ? "on" : ""; explore(); };
+$("x-specialty").onchange = (e) => { state.specialty = e.target.value; refresh(); };
+$("x-region").onchange = (e) => { state.region = e.target.value; refresh(); };
+for (const id of ["x-mode", "x-radius", "x-threshold", "x-search"]) $(id).addEventListener("input", explore);
+$("x-export").onclick = () => { download(`exploration_${state.specialty}_${xs.level}.csv`, "text/csv", explore.csv()); toast("Export des données simulées téléchargé."); };
 
 // ---------------------------------------------------------------- Administration (en mémoire)
 const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -539,7 +682,7 @@ $("plans").replaceChildren(...PRICING.map(([slug, price, period, audience, featu
   d.append(h, a, p, per, ul); return d; }));
 function show(name) { for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === "view-" + name);
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.view === name);
-  if (name === "dashboard") { resize(); draw(); } if (name === "admin") renderAdmin(); }
+  if (name === "dashboard") { resize(); draw(); } if (name === "admin") renderAdmin(); if (name === "explorer") explore(); }
 document.querySelector("nav").onclick = (e) => { if (e.target.dataset.view) show(e.target.dataset.view); };
 window.addEventListener("resize", () => { resize(); draw(); });
 

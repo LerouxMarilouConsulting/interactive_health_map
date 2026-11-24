@@ -40,7 +40,7 @@ export const PLANS: Plan[] = [
     price: "0 €",
     period: "sans limite de durée",
     audience: "Pour découvrir l'outil sur un territoire.",
-    features: ["1 région", "Médecine générale", "Carte par rayon", "Sans export ni projection"],
+    features: ["1 région", "Médecine générale", "Carte par rayon", "Tableau d'exploration", "Sans export, projection ni suivi mensuel"],
   },
   {
     slug: "pro",
@@ -48,7 +48,15 @@ export const PLANS: Plan[] = [
     price: "290 €",
     period: "par mois",
     audience: "Collectivités, mutuelles régionales, bureaux d'études.",
-    features: ["1 région", "Les 10 spécialités", "Carte par rayon", "Projection à 15 ans", "Exports CSV, GeoJSON, Shapefile"],
+    features: [
+      "1 région",
+      "Les 10 spécialités",
+      "Carte par rayon",
+      "Tableau d'exploration",
+      "Suivi mensuel de l'évolution",
+      "Projection à 15 ans",
+      "Exports CSV, GeoJSON, Shapefile",
+    ],
   },
   {
     slug: "ars",
