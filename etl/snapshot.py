@@ -4,8 +4,11 @@
     python -m etl.snapshot --month 2026-11
 
 Appelé automatiquement à la fin de chaque import du RPPS. Pour chaque commune
-et chaque spécialité : praticiens installés dans la commune, et praticiens à
-moins de 5, 10 et 20 km. Relancé pour un même mois, il remplace la photo.
+et chaque spécialité : praticiens installés dans la commune, praticiens à
+moins de 5, 10 et 20 km, et praticiens atteignables dans chaque isochrone
+précalculée. Relancé pour un même mois, il remplace la photo.
+
+L'APL n'a pas besoin de photo : chaque millésime importé est conservé.
 
 L'historique ne se reconstitue pas après coup depuis la base : il s'accumule
 à partir du premier import. Pour rattraper un mois manqué, réimporter le
@@ -53,6 +56,20 @@ _SNAPSHOT_SQL = f"""
 """
 
 
+# Temps de trajet : pour chaque isochrone précalculée, quels que soient le
+# transport et la durée, le nombre de praticiens qu'elle contient.
+_ISOCHRONE_SQL = """
+    INSERT INTO isochrone_history (month, insee, specialty, transport, minutes, reachable)
+    SELECT CAST(:month AS date), i.insee, '{specialty}', i.transport, i.minutes, s.n
+    FROM commune_isochrones i
+    CROSS JOIN LATERAL (
+        SELECT count(*) AS n FROM practitioners p
+        WHERE p.specialty = '{specialty}' AND ST_Intersects(i.geom, p.geom)
+    ) s
+    WHERE s.n > 0
+"""
+
+
 def first_of_month(day: date) -> date:
     return day.replace(day=1)
 
@@ -68,6 +85,12 @@ async def snapshot(month: date) -> int:
                 {"month": month, "specialty": specialty},
             )
             result = await session.execute(text(_SNAPSHOT_SQL.format(specialty=specialty)), {"month": month})
+            total += result.rowcount
+            await session.execute(
+                text("DELETE FROM isochrone_history WHERE month = :month AND specialty = :specialty"),
+                {"month": month, "specialty": specialty},
+            )
+            result = await session.execute(text(_ISOCHRONE_SQL.format(specialty=specialty)), {"month": month})
             total += result.rowcount
     return total
 

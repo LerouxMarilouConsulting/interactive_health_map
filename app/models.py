@@ -60,7 +60,9 @@ class AccessScore(Base):
     insee: Mapped[str] = mapped_column(String(5), ForeignKey("communes.insee"), primary_key=True)
     specialty: Mapped[str] = mapped_column(String(30), primary_key=True)
     apl: Mapped[float] = mapped_column(Float)
-    year: Mapped[int] = mapped_column(Integer)
+    # Un jeu de scores par millésime : la carte utilise le plus récent, les
+    # précédents servent à l'évolution.
+    year: Mapped[int] = mapped_column(Integer, primary_key=True)
 
 
 class CommuneIsochrone(Base):
@@ -134,3 +136,18 @@ class IndicatorHistory(Base):
     within_5km: Mapped[int] = mapped_column(Integer)     # à vol d'oiseau du centre de la commune
     within_10km: Mapped[int] = mapped_column(Integer)
     within_20km: Mapped[int] = mapped_column(Integer)
+
+
+class IsochroneHistory(Base):
+    """Photo mensuelle en temps de trajet : praticiens atteignables depuis la commune.
+
+    Une ligne par isochrone précalculée (transport, durée). Ligne absente = zéro.
+    """
+    __tablename__ = "isochrone_history"
+
+    month: Mapped[date] = mapped_column(Date, primary_key=True)
+    insee: Mapped[str] = mapped_column(String(5), primary_key=True)
+    specialty: Mapped[str] = mapped_column(String(30), primary_key=True)
+    transport: Mapped[str] = mapped_column(String(10), primary_key=True)
+    minutes: Mapped[int] = mapped_column(Integer, primary_key=True)
+    reachable: Mapped[int] = mapped_column(Integer)

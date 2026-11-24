@@ -17,8 +17,8 @@ from app.auth import allowed_regions, check_region, check_specialty, get_license
 from app.database import get_session
 from app.models import License
 from app.projection import MAX_HORIZON
-from app.referentiel import HISTORY_RADII, MODES, TRANSPORTS
-from app.scoring import DEFAULT_THRESHOLD, MapQuery, NoData, build_map, load_map_data
+from app.referentiel import HISTORY_RADII, MODES, REGIONS, TRANSPORTS
+from app.scoring import DEFAULT_THRESHOLD, MapQuery, NoData, build_map, load_map_data, scope_clause
 
 router = APIRouter(prefix="/api", tags=["carte"])
 
@@ -134,53 +134,94 @@ async def practitioners(
     return [dict(r._mapping) for r in rows]
 
 
-# --- Évolution mensuelle ---------------------------------------------------
+# --- Évolution dans le temps -----------------------------------------------
 
-# Une ligne absente de indicator_history vaut zéro : on part donc des communes
-# du périmètre, croisées avec les mois enregistrés.
+# Une ligne absente des tables d'historique vaut zéro : on part donc des
+# communes du périmètre, croisées avec les périodes enregistrées.
 _HISTORY_SQL = """
-    WITH months AS (
-        SELECT DISTINCT month FROM indicator_history WHERE specialty = CAST(:specialty AS varchar)
-    )
-    SELECT m.month,
+    SELECT per.period,
            count(*) AS communes,
-           count(*) FILTER (WHERE coalesce(h.{column}, 0) < :threshold) AS desert_communes,
+           count(*) FILTER (WHERE {value} < CAST(:threshold AS float8)) AS desert_communes,
            coalesce(sum(c.population), 0) AS population,
-           coalesce(sum(c.population) FILTER (WHERE coalesce(h.{column}, 0) < :threshold), 0) AS desert_population,
-           coalesce(sum(h.local), 0) AS practitioners
-    FROM months m
+           coalesce(sum(c.population) FILTER (WHERE {value} < CAST(:threshold AS float8)), 0) AS desert_population,
+           {practitioners} AS practitioners
+    FROM ({periods}) per
     CROSS JOIN communes c
-    LEFT JOIN indicator_history h
-      ON h.month = m.month AND h.insee = c.insee AND h.specialty = CAST(:specialty AS varchar)
+    {joins}
     WHERE {scope}
-    GROUP BY m.month
-    ORDER BY m.month
+    GROUP BY per.period
+    ORDER BY per.period
 """
+_LOCAL = ("indicator_history {alias} ON {alias}.month = per.period AND {alias}.insee = c.insee "
+          "AND {alias}.specialty = :specialty")
+_HISTORY = {
+    # Photo mensuelle, à vol d'oiseau.
+    "radius": dict(
+        periods="SELECT DISTINCT month AS period FROM indicator_history WHERE specialty = :specialty",
+        joins="LEFT JOIN " + _LOCAL.format(alias="h"),
+        value="coalesce(h.{column}, 0)",
+        practitioners="coalesce(sum(h.local), 0)",
+    ),
+    # Photo mensuelle, en temps de trajet : communes dotées de l'isochrone demandée.
+    "isochrone": dict(
+        periods="SELECT DISTINCT month AS period FROM isochrone_history "
+                "WHERE specialty = :specialty AND transport = :transport AND minutes = :minutes",
+        joins="JOIN commune_isochrones i ON i.insee = c.insee AND i.transport = :transport AND i.minutes = :minutes "
+              "LEFT JOIN isochrone_history h ON h.month = per.period AND h.insee = c.insee "
+              "AND h.specialty = :specialty AND h.transport = :transport AND h.minutes = :minutes "
+              "LEFT JOIN " + _LOCAL.format(alias="r"),
+        value="coalesce(h.reachable, 0)",
+        practitioners="coalesce(sum(r.local), 0)",
+    ),
+    # Un point par millésime importé ; seules les communes dotées d'un score comptent.
+    "apl": dict(
+        periods="SELECT DISTINCT year AS period FROM access_scores WHERE specialty = :specialty",
+        joins="JOIN access_scores h ON h.year = per.period AND h.insee = c.insee AND h.specialty = :specialty",
+        value="h.apl",
+        practitioners="NULL",
+    ),
+}
 
 
 @router.get("/history")
 async def history(
     specialty: str = Query(..., description="Identifiant de spécialité, ex. `generaliste`"),
-    radius_km: int = Query(10, description="Rayon : 5, 10 ou 20 km"),
-    threshold: int = Query(2, ge=1, le=20, description="Seuil sous lequel la commune est un désert"),
+    mode: str = Query("radius", description="`radius`, `isochrone` ou `apl`"),
+    radius_km: int = Query(10, description="Mode radius : 5, 10 ou 20 km"),
+    transport: str = Query("driving", description="Mode isochrone : driving, cycling, walking"),
+    minutes: int = Query(20, ge=5, le=60, description="Mode isochrone : durée du trajet"),
+    threshold: float | None = Query(None, gt=0, description="Seuil sous lequel la commune est un désert"),
     region: str | None = Query(None, pattern=r"^\d{2}$"),
     departement: str | None = Query(None, pattern=_DEPARTEMENT),
     license_: License = Depends(get_license),
     session: AsyncSession = Depends(get_session),
 ):
-    """Évolution mois par mois, sur le périmètre : communes en désert, habitants
-    concernés et praticiens installés. Un point par import mensuel du RPPS."""
+    """Évolution sur le périmètre : communes en désert, habitants concernés,
+    praticiens installés. Un point par mois (modes radius et isochrone, à chaque
+    import du RPPS) ou par millésime (mode apl)."""
     plan = plan_of(license_)
     if not plan.history:
         raise HTTPException(status.HTTP_403_FORBIDDEN,
                             f"L'historique n'est pas inclus dans le plan {plan.label}")
-    if radius_km not in HISTORY_RADII:
+    if mode not in MODES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Mode inconnu : {mode}")
+    if mode not in plan.modes:
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            f"Le mode {mode} n'est pas inclus dans le plan {plan.label}")
+    if mode == "radius" and radius_km not in HISTORY_RADII:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             f"Rayons disponibles : {', '.join(map(str, HISTORY_RADII))} km")
+    if transport not in TRANSPORTS:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Transport inconnu : {transport}")
     check_specialty(license_, specialty)
     check_region(license_, region)
+    if threshold is None:
+        threshold = DEFAULT_THRESHOLD[mode]
 
-    clauses, params = ["TRUE"], {"specialty": specialty, "threshold": threshold}
+    clauses = ["TRUE"]
+    params = {"specialty": specialty, "threshold": threshold}
+    if mode == "isochrone":
+        params |= {"transport": transport, "minutes": minutes}
     if region is not None:
         clauses.append("c.region = CAST(:region AS varchar)")
         params["region"] = region
@@ -192,20 +233,88 @@ async def history(
         clauses.append("c.region = ANY(CAST(:allowed AS varchar[]))")
         params["allowed"] = list(allowed)
 
+    parts = dict(_HISTORY[mode])
     # `radius_km` vient d'être validé contre HISTORY_RADII : nom de colonne sûr.
-    sql = _HISTORY_SQL.format(column=f"within_{radius_km}km", scope=" AND ".join(clauses))
-    rows = await session.execute(text(sql), params)
+    parts["value"] = parts["value"].format(column=f"within_{radius_km}km")
+    rows = await session.execute(text(_HISTORY_SQL.format(scope=" AND ".join(clauses), **parts)), params)
     points = []
-    for month, communes, deserts, population, desert_population, practitioners in rows:
+    for period, communes, deserts, population, desert_population, practitioners in rows:
         points.append({
-            "month": month.isoformat()[:7],
+            "period": str(period) if mode == "apl" else period.isoformat()[:7],
             "communes": communes,
             "desert_communes": deserts,
             "desert_population": desert_population,
             "coverage_pct": round(100 * (population - desert_population) / population, 1) if population else None,
             "practitioners": practitioners,
         })
-    return {"specialty": specialty, "radius_km": radius_km, "threshold": threshold, "points": points}
+    return {"specialty": specialty, "mode": mode, "threshold": threshold, "points": points}
+
+
+# --- Exploration : tableau par commune, département ou région ---------------
+
+_LOCAL_SQL = """
+    SELECT p.insee, count(*)
+    FROM practitioners p
+    JOIN communes c ON c.insee = p.insee
+    WHERE p.specialty = '{specialty}' AND {where}
+    GROUP BY p.insee
+"""
+LEVELS = ("commune", "departement", "region")
+
+
+def _density(practitioners: int, population: int) -> float | None:
+    """Praticiens installés pour 100 000 habitants."""
+    return round(100_000 * practitioners / population, 1) if population else None
+
+
+@router.get("/explore")
+async def explore(
+    request: Request,
+    level: str = Query("commune", description="`commune`, `departement` ou `region`"),
+    params: tuple[MapQuery, float] = Depends(map_request),
+    session: AsyncSession = Depends(get_session),
+):
+    """Les indicateurs de la carte sous forme de tableau, avec les praticiens
+    installés et leur densité. Mêmes paramètres que `/api/deserts`."""
+    if level not in LEVELS:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Niveau inconnu : {level}")
+    query, _ = params
+    result = await compute_map(request, session, *params)
+    where, scope_params = scope_clause(query)
+    # `query.specialty` a été validée contre le référentiel par map_request.
+    local = dict((await session.execute(
+        text(_LOCAL_SQL.format(specialty=query.specialty, where=where)), scope_params)).all())
+
+    if level == "commune":
+        rows = [
+            {"code": c["insee"], "name": c["name"], "departement": c["departement"], "region": c["region"],
+             "population": c["population"], "practitioners": local.get(c["insee"], 0),
+             "density": _density(local.get(c["insee"], 0), c["population"]),
+             "value": c["value"], "desert": c["desert"]}
+            for c in result["communes"]
+        ]
+    else:
+        groups: dict[str, dict] = {}
+        for c in result["communes"]:
+            code = c[level]
+            g = groups.setdefault(code, {
+                "code": code, "name": REGIONS.get(code, code) if level == "region" else code,
+                "communes": 0, "desert_communes": 0, "population": 0, "desert_population": 0, "practitioners": 0,
+            })
+            g["communes"] += 1
+            g["population"] += c["population"]
+            g["practitioners"] += local.get(c["insee"], 0)
+            if c["desert"]:
+                g["desert_communes"] += 1
+                g["desert_population"] += c["population"]
+        rows = sorted(groups.values(), key=lambda g: g["code"])
+        for g in rows:
+            g["density"] = _density(g["practitioners"], g["population"])
+            g["desert_population_pct"] = (
+                round(100 * g["desert_population"] / g["population"], 1) if g["population"] else None)
+
+    body = {k: result[k] for k in ("mode", "specialty", "threshold", "unit", "years_ahead")}
+    return Response(orjson.dumps({**body, "level": level, "rows": rows}), media_type="application/json")
 
 
 # --- Exports ---------------------------------------------------------------

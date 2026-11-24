@@ -153,7 +153,9 @@ _APL_SQL = f"""
     {_COMMUNES}
     SELECT {_COMMUNE_COLUMNS}, NULL::int, 0, round(a.apl::numeric, 3)::float8
     FROM c
-    LEFT JOIN access_scores a ON a.insee = c.insee AND a.specialty = '{{specialty}}'
+    LEFT JOIN access_scores a
+      ON a.insee = c.insee AND a.specialty = '{{specialty}}'
+     AND a.year = (SELECT max(year) FROM access_scores WHERE specialty = '{{specialty}}')
 """
 
 # Praticiens installés dans le périmètre.
@@ -165,7 +167,7 @@ _SUPPLY_SQL = f"""
 """
 
 
-def _scope(q: MapQuery) -> tuple[str, dict]:
+def scope_clause(q: MapQuery) -> tuple[str, dict]:
     """Clause WHERE sur les communes : filtres demandés + périmètre de licence."""
     clauses, params = ["TRUE"], {}
     if q.region is not None:
@@ -188,7 +190,7 @@ async def load_map_data(session: AsyncSession, q: MapQuery) -> dict:
     """
     if q.specialty not in SPECIALTIES:
         raise ValueError(f"spécialité inconnue : {q.specialty}")
-    where, scope_params = _scope(q)
+    where, scope_params = scope_clause(q)
     projection = {"year": date.today().year,
                   "years_ahead": 0 if q.mode == "apl" else q.years_ahead}
 

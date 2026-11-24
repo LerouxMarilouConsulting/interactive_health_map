@@ -244,6 +244,16 @@ def test_ingest_apl(run, tmp_path):
     assert [tuple(r) for r in rows] == [("09001", 1.8, 2023), ("31001", 3.42, 2023)]
 
 
+def test_apl_vintages_are_kept_side_by_side(run):
+    async def scenario():
+        await data.seed()                                   # scores 2023
+        await ingest_apl.store({"31001": 2.9}, 2022)
+        await ingest_apl.store({"31001": 2.8}, 2022)        # même millésime : remplacé
+        return await query("SELECT year, count(*) FROM access_scores GROUP BY year ORDER BY year")
+
+    assert [tuple(r) for r in run(scenario)] == [(2022, 1), (2023, 2)]
+
+
 def test_apl_column_can_be_forced(tmp_path):
     write_apl(tmp_path / "apl.xlsx")
     scores, _ = ingest_apl.read_scores(
