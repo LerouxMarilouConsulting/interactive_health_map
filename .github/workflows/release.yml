@@ -1,0 +1,114 @@
+# À chaque commit sur main : tests, puis nouvelle version si les commits le
+# justifient (FEAT → mineure ; FIX, PERF → corrective), puis mise en service.
+#
+# Lancement manuel (onglet Actions) pour forcer un niveau de version, ou pour
+# remettre en service une version existante (retour arrière).
+#
+# Réglages du dépôt (Settings → Secrets and variables → Actions) :
+#   variables : DEPLOY_HOST, DEPLOY_KNOWN_HOSTS, DEPLOY_USER (défaut : deploy),
+#               DEPLOY_PATH (défaut : /opt/desert-medical)
+#   secret    : DEPLOY_SSH_KEY
+# Tant que DEPLOY_HOST est vide, les versions sont créées sans déploiement.
+name: Version et déploiement
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      niveau:
+        description: Forcer une nouvelle version de ce niveau
+        type: choice
+        options: [automatique, patch, minor, major]
+        default: automatique
+      tag:
+        description: Ou remettre en service une version existante (ex. v1.2.0)
+        type: string
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    if: ${{ !inputs.tag }}
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    name: Nouvelle version
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.next.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Calculer la version
+        id: next
+        env:
+          LEVEL: ${{ inputs.niveau }}
+        run: |
+          latest="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)"
+          range="${latest:+$latest..}HEAD"
+          level=""
+          if [ -n "$LEVEL" ] && [ "$LEVEL" != automatique ]; then level="$LEVEL"; fi
+          tag="$(git log --format=%s "$range" | scripts/next-version.sh "$latest" $level)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ -n "$tag" ]; then
+            echo "::notice::Nouvelle version $tag (précédente : ${latest:-aucune})"
+          else
+            echo "::notice::Aucune version à publier : pas de commit FEAT, FIX ou PERF depuis ${latest:-le début}."
+          fi
+      - name: Créer le tag et la release
+        if: steps.next.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.next.outputs.tag }}
+        run: gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+
+  deploy:
+    name: Mise en service
+    needs: version
+    # S'exécute aussi quand « version » est sauté (remise en service d'un tag).
+    if: ${{ !cancelled() && vars.DEPLOY_HOST != '' && (inputs.tag != '' || needs.version.outputs.tag != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TAG: ${{ inputs.tag || needs.version.outputs.tag }}
+      HOST: ${{ vars.DEPLOY_HOST }}
+      REMOTE_USER: ${{ vars.DEPLOY_USER || 'deploy' }}
+      REMOTE_PATH: ${{ vars.DEPLOY_PATH || '/opt/desert-medical' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - name: Préparer la connexion SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::error::Le secret DEPLOY_SSH_KEY et la variable DEPLOY_KNOWN_HOSTS sont requis (voir DEPLOYMENT.md)."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          # Empreinte du serveur fixée à l'avance : pas de confiance aveugle au premier contact.
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host cible\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' \
+            "$HOST" "$REMOTE_USER" > ~/.ssh/config
+      - name: Envoyer le code
+        # .env et data/ n'existent que sur le serveur : ils ne sont ni écrasés ni supprimés.
+        run: |
+          rsync -az --delete \
+            --exclude .git --exclude .env --exclude data --exclude .deployed-version \
+            ./ "cible:$REMOTE_PATH/"
+      - name: Mettre en service sans coupure
+        run: ssh cible "cd '$REMOTE_PATH' && scripts/deploy.sh && echo '$TAG' > .deployed-version"
