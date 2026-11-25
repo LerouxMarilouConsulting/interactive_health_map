@@ -10,7 +10,7 @@
 #   scripts/protect-main.sh [propriétaire/dépôt]
 set -euo pipefail
 
-REPO="${1:-LMarilou/interactive_health_map}"
+REPO="${1:-LerouxMarilouConsulting/interactive_health_map}"
 
 gh api --method PUT "repos/$REPO/branches/main/protection" --input - <<'JSON'
 {

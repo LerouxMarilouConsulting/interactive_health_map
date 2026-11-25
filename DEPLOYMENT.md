@@ -86,7 +86,7 @@ Toute la suite se fait avec l'utilisateur `deploy`.
 ```bash
 ssh deploy@IP_DE_L_INSTANCE
 sudo install -d -o deploy -g deploy /opt/desert-medical
-git clone git@github.com:LMarilou/interactive_health_map.git /opt/desert-medical
+git clone git@github.com:LerouxMarilouConsulting/interactive_health_map.git /opt/desert-medical
 cd /opt/desert-medical
 sudo bash scripts/bootstrap-scaleway.sh deploy
 exit        # puis reconnectez-vous : le groupe docker prend alors effet
